@@ -146,6 +146,25 @@ export function fotoEstilo(slug: string): string {
 export interface TiempoZona {
   zona: string;
   minutos: number;
+  /**
+   * Tamaño del diseño de referencia, en cm. Default 10 (REFERENCIA_CM). El
+   * tatuador puede agregar un segundo tamaño en la misma zona para que el
+   * motor derive cómo escala SU tiempo, en vez de asumir un exponente
+   * genérico del sistema.
+   */
+  tamanoCm?: number;
+}
+
+/**
+ * Variante DEFINIDA POR EL TATUADOR, nunca por el sistema: algo que, según
+ * cómo trabaja ÉL, cambia cuánto tarda dentro de un mismo estilo (ej. "Con
+ * color" / "Sin color"). El nombre es texto libre — no hay catálogo de
+ * variantes posibles ni de qué estilos deberían tenerlas.
+ */
+export interface VarianteCalibrada {
+  id: string;
+  nombre: string;
+  tiempos: TiempoZona[];
 }
 
 export interface CalibracionEstilo {
@@ -154,4 +173,5 @@ export interface CalibracionEstilo {
   /** Técnicas (método de ejecución) que combina este estilo. */
   tecnicas: string[];
   tiempos: TiempoZona[];
+  variantes: VarianteCalibrada[];
 }

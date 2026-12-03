@@ -42,9 +42,14 @@ model Tenant {
 /**
  * Calibración por estilo del quiz visual: por cada estilo que el tatuador
  * hace, su NIVEL con ese estilo y cuánto tiempo le lleva en distintas zonas.
- * Esto reemplaza (a futuro) los multiplicadores genéricos de técnica/zona por
- * la realidad medida de CADA artista: su realismo puede ser lento y su línea
+ * Esto reemplaza los multiplicadores genéricos de técnica/zona por la
+ * realidad medida de CADA artista: su realismo puede ser lento y su línea
  * fina rapidísima, aunque otro tatuador sea al revés.
+ *
+ * Nada de lo que varía el tiempo dentro de un estilo (color, sombreado,
+ * tamaño) se asume desde un catálogo del sistema — ver `VarianteEstilo`:
+ * cada tatuador declara SUS propias variantes, con el nombre que
+ * corresponda a su forma de trabajar, o ninguna si no le hace falta.
  */
 model EstiloTenant {
   id        String @id @default(cuid())
@@ -58,25 +63,72 @@ model EstiloTenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tiempos TiempoEstiloZona[]
+  // Calibración base (sin variantes) — se usa para cotizar mientras el
+  // tatuador no haya definido ninguna `VarianteEstilo` para este estilo.
+  tiempos   TiempoEstiloZona[]
+  // Variantes opcionales, definidas libremente por el tatuador (no por el
+  // sistema). Si existe al menos una, el cliente elige entre ellas al
+  // cotizar y la calibración base deja de usarse para este estilo.
+  variantes VarianteEstilo[]
 
   @@unique([tenantId, estilo])
 }
 
 /**
- * Respuesta del quiz: minutos de tatuaje PURO (sin preparación ni stencil)
- * que le lleva al tatuador un diseño de referencia de ese estilo en esa
- * zona. Se pregunta un set acotado de zonas (ver QUIZ_ZONAS en el client);
- * el resto de las zonas se interpola por nivel de dolor/dificultad.
+ * Minutos de tatuaje PURO (sin preparación ni stencil) que le lleva al
+ * tatuador un diseño de referencia de ese estilo, en esa zona, a ese
+ * tamaño. `tamanoCm` default 10 es el único punto que pide el quiz básico;
+ * el tatuador puede agregar un SEGUNDO tamaño en la misma zona si quiere
+ * que el motor derive cómo escala SU tiempo con el tamaño, en vez de que
+ * el sistema le imponga un exponente genérico por estilo. Se pregunta un
+ * set acotado de zonas (ver QUIZ_ZONAS en el client); el resto se
+ * interpola por agrupamiento anatómico/físico (no por dolor — descartado,
+ * ver Vault del proyecto).
  */
 model TiempoEstiloZona {
   id             String @id @default(cuid())
   estiloTenantId String
   estiloTenant   EstiloTenant @relation(fields: [estiloTenantId], references: [id], onDelete: Cascade)
   zona           String
+  tamanoCm       Int    @default(10)
   minutos        Int
 
-  @@unique([estiloTenantId, zona])
+  @@unique([estiloTenantId, zona, tamanoCm])
+}
+
+/**
+ * Variante DEFINIDA POR EL TATUADOR, nunca por el sistema: una condición
+ * dentro de un estilo que, según cómo trabaja ESE artista específico
+ * (su técnica, el aguante del cliente, etc.), cambia cuánto tarda — por
+ * ejemplo "Con color" / "Sin color", o "Solo línea" / "Con sombreado
+ * pesado", o cualquier otra distinción que el propio tatuador identifique.
+ * `nombre` es texto libre a propósito: no hay un enum fijo de variantes
+ * posibles ni una lista de qué estilos "deberían" tenerlas — cada
+ * tatuador agrega cero, una o varias según su propia experiencia.
+ */
+model VarianteEstilo {
+  id             String @id @default(cuid())
+  estiloTenantId String
+  estiloTenant   EstiloTenant @relation(fields: [estiloTenantId], references: [id], onDelete: Cascade)
+  nombre         String // texto libre del tatuador, ej. "Con color"
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tiempos TiempoVarianteZona[]
+
+  @@unique([estiloTenantId, nombre])
+}
+
+/** Igual que `TiempoEstiloZona`, pero calibrado dentro de una variante. */
+model TiempoVarianteZona {
+  id         String @id @default(cuid())
+  varianteId String
+  variante   VarianteEstilo @relation(fields: [varianteId], references: [id], onDelete: Cascade)
+  zona       String
+  tamanoCm   Int    @default(10)
+  minutos    Int
+
+  @@unique([varianteId, zona, tamanoCm])
 }
 
 /**

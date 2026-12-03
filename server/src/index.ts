@@ -13,8 +13,10 @@ import { enviarMailResetPassword } from "./mailer.js";
 import { calcularCotizacion } from "./pricing/calculate.js";
 import {
   borrarCalibracionEstilo,
+  borrarVariante,
   cargarCalibracion,
   guardarCalibracionEstilo,
+  guardarVariante,
   type TiempoZona,
 } from "./pricing/quizCalibracion.js";
 import {
@@ -263,6 +265,43 @@ app.delete("/tenants/:slug/calibracion/:estilo", requireAuthDeTenant, async (req
     res.status(400).json({ error: (err as Error).message });
   }
 });
+
+// Guarda (crea o reemplaza, según "nombre") una variante del tatuador dentro
+// de un estilo ya calibrado. El nombre es libre — no hay catálogo de
+// variantes posibles, lo define el propio tatuador.
+app.put(
+  "/tenants/:slug/calibracion/:estilo/variantes",
+  requireAuthDeTenant,
+  async (req, res) => {
+    const { nombre, tiempos } = req.body as { nombre?: string; tiempos?: TiempoZona[] };
+
+    if (!nombre || !Array.isArray(tiempos)) {
+      res.status(400).json({ error: 'Faltan "nombre" y/o "tiempos" en el body.' });
+      return;
+    }
+
+    try {
+      const guardado = await guardarVariante(req.params.slug, req.params.estilo, nombre, tiempos);
+      res.json(guardado);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  },
+);
+
+// Quita una variante (el tatuador dejó de necesitar esa distinción).
+app.delete(
+  "/tenants/:slug/calibracion/:estilo/variantes/:varianteId",
+  requireAuthDeTenant,
+  async (req, res) => {
+    try {
+      await borrarVariante(req.params.slug, req.params.estilo, req.params.varianteId);
+      res.status(204).end();
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  },
+);
 
 app.post("/tenants/:slug/quote", async (req, res) => {
   const config = await cargarConfigTenant(req.params.slug);

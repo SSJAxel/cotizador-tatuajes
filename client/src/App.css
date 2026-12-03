@@ -1025,13 +1025,18 @@
 }
 .quiz-zona {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.5rem;
   padding: 0.6rem 0.75rem;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+.quiz-zona__fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 .quiz-zona__label {
   display: flex;
@@ -1050,6 +1055,39 @@
 .quiz-zona__input span {
   font-size: 0.8rem;
   color: var(--color-muted-foreground);
+}
+.quiz-zona__extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--color-border);
+}
+.quiz-zona__extra-label {
+  font-size: 0.72rem;
+  color: var(--color-muted-foreground);
+  flex: 1 0 100%;
+}
+.quiz-zona__extra input {
+  width: 56px;
+  text-align: right;
+}
+.quiz-zona__extra span {
+  font-size: 0.78rem;
+  color: var(--color-muted-foreground);
+}
+.btn-link-chico {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.75rem;
+  color: var(--accent);
+  cursor: pointer;
+}
+.btn-link-chico:hover {
+  text-decoration: underline;
 }
 .dolor-badge {
   font-size: 0.7rem;
@@ -1371,4 +1409,36 @@
   background: rgba(46, 43, 255, 0.08);
   color: var(--accent);
   border: 1px solid rgba(46, 43, 255, 0.2);
+}
+.tec-tag--variante {
+  background: var(--color-surface-raised);
+  color: var(--color-foreground);
+  border-color: var(--color-border-strong);
+}
+
+/* ---------- Variantes libres por estilo (las define el tatuador, no el sistema) ---------- */
+.quiz-variantes {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border);
+}
+.quiz-variantes__head h4 {
+  font-family: var(--font-heading);
+  margin: 0 0 0.35rem;
+}
+.quiz-variantes .quiz-cards {
+  margin: 0.85rem 0;
+}
+.quiz-form--variante {
+  margin-top: 0.85rem;
+  background: var(--color-surface-raised);
+}
+.quiz-nombre-variante {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+.quiz-nombre-variante input {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
 }

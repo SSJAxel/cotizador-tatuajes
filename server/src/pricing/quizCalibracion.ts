@@ -82,6 +82,26 @@ export const ZONAS_VALIDAS = [
 export interface TiempoZona {
   zona: string;
   minutos: number;
+  /**
+   * Tamaño del diseño de referencia, en cm. Default 10 (REFERENCIA_CM del
+   * quiz básico). El tatuador puede agregar un SEGUNDO tamaño para la misma
+   * zona si quiere que el motor derive cómo escala SU tiempo con el
+   * tamaño, en vez de que el sistema le imponga un exponente genérico.
+   */
+  tamanoCm?: number;
+}
+
+/**
+ * Variante DEFINIDA POR EL TATUADOR, nunca por el sistema: una condición
+ * dentro de un estilo que, según cómo trabaja ESE artista, cambia cuánto
+ * tarda (ej. "Con color" / "Sin color", "Solo línea" / "Con sombreado
+ * pesado"). El nombre es texto libre — no hay catálogo de qué estilos
+ * "deberían" tener variante ni de qué eje aplica.
+ */
+export interface VarianteCalibrada {
+  id: string;
+  nombre: string;
+  tiempos: TiempoZona[];
 }
 
 export interface CalibracionEstilo {
@@ -90,15 +110,35 @@ export interface CalibracionEstilo {
   /** Técnicas (método de ejecución) que combina este estilo. */
   tecnicas: string[];
   tiempos: TiempoZona[];
+  variantes: VarianteCalibrada[];
 }
 
-/** Devuelve todos los estilos calibrados de un tenant con sus tiempos por zona. */
+/** Valida zona, minutos y tamanoCm de una lista de tiempos (base o de una variante). */
+function validarTiempos(tiempos: TiempoZona[]): void {
+  for (const t of tiempos) {
+    if (!(ZONAS_VALIDAS as readonly string[]).includes(t.zona)) {
+      throw new Error(`Zona desconocida: "${t.zona}".`);
+    }
+    if (!Number.isFinite(t.minutos) || !Number.isInteger(t.minutos) || t.minutos <= 0) {
+      throw new Error(`Los minutos de "${t.zona}" tienen que ser un entero mayor a 0.`);
+    }
+    const tamanoCm = t.tamanoCm ?? 10;
+    if (!Number.isInteger(tamanoCm) || tamanoCm <= 0) {
+      throw new Error(`El tamaño de referencia de "${t.zona}" tiene que ser un entero mayor a 0.`);
+    }
+  }
+}
+
+/** Devuelve todos los estilos calibrados de un tenant, con sus tiempos por zona y sus variantes. */
 export async function cargarCalibracion(slug: string): Promise<CalibracionEstilo[] | null> {
   const tenant = await prisma.tenant.findUnique({
     where: { slug },
     select: {
       estilos: {
-        include: { tiempos: true },
+        include: {
+          tiempos: true,
+          variantes: { include: { tiempos: true }, orderBy: { nombre: "asc" } },
+        },
         orderBy: { estilo: "asc" },
       },
     },
@@ -110,8 +150,27 @@ export async function cargarCalibracion(slug: string): Promise<CalibracionEstilo
     estilo: e.estilo,
     nivel: e.nivel as Nivel,
     tecnicas: e.tecnicas,
-    tiempos: e.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos })),
+    tiempos: e.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm })),
+    variantes: e.variantes.map((v) => ({
+      id: v.id,
+      nombre: v.nombre,
+      tiempos: v.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm })),
+    })),
   }));
+}
+
+/** Busca el EstiloTenant de un tenant+estilo ya calibrado, o null si no existe. */
+async function buscarEstiloTenant(
+  slug: string,
+  estilo: string,
+): Promise<{ estiloTenantId: string } | null> {
+  const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
+  if (!tenant) return null;
+  const estiloTenant = await prisma.estiloTenant.findUnique({
+    where: { tenantId_estilo: { tenantId: tenant.id, estilo } },
+    select: { id: true },
+  });
+  return estiloTenant ? { estiloTenantId: estiloTenant.id } : null;
 }
 
 /**
@@ -138,14 +197,7 @@ export async function guardarCalibracionEstilo(
       throw new Error(`Técnica desconocida: "${tec}".`);
     }
   }
-  for (const t of tiempos) {
-    if (!(ZONAS_VALIDAS as readonly string[]).includes(t.zona)) {
-      throw new Error(`Zona desconocida: "${t.zona}".`);
-    }
-    if (!Number.isFinite(t.minutos) || !Number.isInteger(t.minutos) || t.minutos <= 0) {
-      throw new Error(`Los minutos de "${t.zona}" tienen que ser un entero mayor a 0.`);
-    }
-  }
+  validarTiempos(tiempos);
 
   const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
   if (!tenant) throw new Error(`No existe el tenant "${slug}".`);
@@ -162,6 +214,7 @@ export async function guardarCalibracionEstilo(
         data: tiempos.map((t) => ({
           estiloTenantId: estiloTenant.id,
           zona: t.zona,
+          tamanoCm: t.tamanoCm ?? 10,
           minutos: t.minutos,
         })),
       });
@@ -174,9 +227,75 @@ export async function guardarCalibracionEstilo(
   return guardado;
 }
 
-/** Borra la calibración de un estilo (el tatuador dejó de hacerlo). */
+/** Borra la calibración de un estilo (el tatuador dejó de hacerlo). Se lleva sus variantes. */
 export async function borrarCalibracionEstilo(slug: string, estilo: string): Promise<void> {
   const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
   if (!tenant) throw new Error(`No existe el tenant "${slug}".`);
   await prisma.estiloTenant.deleteMany({ where: { tenantId: tenant.id, estilo } });
+}
+
+/**
+ * Guarda (crea o reemplaza, según `nombre`) una variante del tatuador dentro
+ * de un estilo ya calibrado. El nombre lo define libremente el tatuador —
+ * no hay catálogo de variantes posibles ni de qué estilos deberían tenerlas.
+ */
+export async function guardarVariante(
+  slug: string,
+  estilo: string,
+  nombre: string,
+  tiempos: TiempoZona[],
+): Promise<VarianteCalibrada> {
+  if (!nombre || !nombre.trim()) {
+    throw new Error("La variante necesita un nombre.");
+  }
+  validarTiempos(tiempos);
+
+  const ref = await buscarEstiloTenant(slug, estilo);
+  if (!ref) {
+    throw new Error(`Calibrá primero el estilo "${estilo}" antes de agregarle variantes.`);
+  }
+
+  const nombreLimpio = nombre.trim();
+
+  const variante = await prisma.$transaction(async (tx) => {
+    const v = await tx.varianteEstilo.upsert({
+      where: { estiloTenantId_nombre: { estiloTenantId: ref.estiloTenantId, nombre: nombreLimpio } },
+      create: { estiloTenantId: ref.estiloTenantId, nombre: nombreLimpio },
+      update: {},
+    });
+    await tx.tiempoVarianteZona.deleteMany({ where: { varianteId: v.id } });
+    if (tiempos.length > 0) {
+      await tx.tiempoVarianteZona.createMany({
+        data: tiempos.map((t) => ({
+          varianteId: v.id,
+          zona: t.zona,
+          tamanoCm: t.tamanoCm ?? 10,
+          minutos: t.minutos,
+        })),
+      });
+    }
+    return v;
+  });
+
+  const tiemposGuardados = await prisma.tiempoVarianteZona.findMany({
+    where: { varianteId: variante.id },
+  });
+  return {
+    id: variante.id,
+    nombre: variante.nombre,
+    tiempos: tiemposGuardados.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm })),
+  };
+}
+
+/** Borra una variante por id (el tatuador dejó de necesitar esa distinción). */
+export async function borrarVariante(
+  slug: string,
+  estilo: string,
+  varianteId: string,
+): Promise<void> {
+  const ref = await buscarEstiloTenant(slug, estilo);
+  if (!ref) throw new Error(`No existe el estilo "${estilo}" calibrado para este tenant.`);
+  await prisma.varianteEstilo.deleteMany({
+    where: { id: varianteId, estiloTenantId: ref.estiloTenantId },
+  });
 }

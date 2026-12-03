@@ -487,6 +487,12 @@
   border-bottom: none;
 }
 
+.quote-breakdown__nota {
+  margin: var(--space-3) 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 /* ---------- Estados / mensajes ---------- */
 .error {
   color: var(--color-destructive);

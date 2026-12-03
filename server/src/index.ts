@@ -17,6 +17,7 @@ import {
   cargarCalibracion,
   guardarCalibracionEstilo,
   guardarVariante,
+  resolverTiemposParaCotizar,
   type TiempoZona,
 } from "./pricing/quizCalibracion.js";
 import {
@@ -25,6 +26,7 @@ import {
   buscarTenantParaLogin,
   cargarConfigTenant,
   cargarOpcionesPublicas,
+  cargarParametrosTenant,
   crearTenant,
   crearTokenResetPassword,
   resetearPasswordConToken,
@@ -304,17 +306,26 @@ app.delete(
 );
 
 app.post("/tenants/:slug/quote", async (req, res) => {
-  const config = await cargarConfigTenant(req.params.slug);
-
-  if (!config) {
-    res.status(404).json({ error: `No existe el tenant "${req.params.slug}".` });
-    return;
-  }
-
   const input = req.body as QuoteInput;
 
   try {
-    const resultado = calcularCotizacion(config, input);
+    const parametros = await cargarParametrosTenant(req.params.slug);
+    if (!parametros) {
+      res.status(404).json({ error: `No existe el tenant "${req.params.slug}".` });
+      return;
+    }
+
+    const tiempos = await resolverTiemposParaCotizar(
+      req.params.slug,
+      input.estilo,
+      input.varianteId,
+    );
+    if (!tiempos) {
+      res.status(404).json({ error: `No existe el tenant "${req.params.slug}".` });
+      return;
+    }
+
+    const resultado = calcularCotizacion(parametros, tiempos, input);
     res.json(resultado);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });

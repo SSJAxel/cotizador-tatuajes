@@ -37,25 +37,34 @@ export interface TenantPricingConfig {
 
 /**
  * Lo que ve el CLIENTE final para poblar el formulario público: solo
- * nombres/opciones, nunca precios, multiplicadores ni recargos internos
- * del tatuador (eso vive únicamente en TenantPricingConfig).
+ * nombres/opciones, nunca precios ni minutos calibrados. Por estilo, solo
+ * las zonas que el tatuador efectivamente calibró (no las 28 genéricas) y
+ * sus variantes libres si definió alguna.
  */
 export interface TenantPublicOptions {
   nombre: string;
   moneda: string;
-  zonas: string[];
-  tecnicas: string[];
+  estilos: {
+    estilo: string;
+    zonas: string[];
+    variantes: { id: string; nombre: string }[];
+  }[];
 }
 
 /**
  * Lo que completa el CLIENTE final en el formulario público de cotización.
- * No se pregunta calidad de producto (decisión del tatuador, no del cliente)
- * ni horario del turno (capicotizador no maneja agenda).
+ * El estilo (no la técnica) es el input principal — el motor lee
+ * directamente los minutos que el tatuador calibró para ESE estilo en esa
+ * zona, en vez de multiplicadores genéricos de zona/técnica. `varianteId`
+ * es obligatorio solo si ese estilo tiene variantes definidas. No se
+ * pregunta calidad de producto (decisión del tatuador) ni horario del
+ * turno (capicotizador no maneja agenda).
  */
 export interface QuoteInput {
-  tamanoCm: number;
+  estilo: string;
   zona: string;
-  tecnica: string;
+  tamanoCm: number;
+  varianteId?: string;
 }
 
 export interface AuthResponse {
@@ -73,5 +82,12 @@ export interface QuoteResult {
     /** true si el precio quedó "pisado" por el mínimo de estudio. */
     aplicoMinimo: boolean;
     precioFinal: number;
+    /**
+     * true si el tatuador calibró un segundo tamaño para esta zona y el
+     * exponente de escala salió de sus propios dos puntos; false si no hay
+     * segundo punto y se usó una escala lineal neutra (sin curvatura
+     * asumida) a falta de dato real.
+     */
+    escalaDerivada: boolean;
   };
 }

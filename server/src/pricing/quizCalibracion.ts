@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import type { TiempoCalibrado } from "./calculate.js";
 
 /**
  * Niveles de relación del tatuador con un estilo. El quiz es el mismo para
@@ -298,4 +299,41 @@ export async function borrarVariante(
   await prisma.varianteEstilo.deleteMany({
     where: { id: varianteId, estiloTenantId: ref.estiloTenantId },
   });
+}
+
+/**
+ * Resuelve qué lista de tiempos usar para cotizar un estilo: si tiene
+ * variantes definidas, exige elegir una y usa SUS tiempos; si no tiene
+ * ninguna, usa la calibración base del estilo. Devuelve `null` solo si el
+ * tenant no existe; si el estilo o la variante no existen, lanza error
+ * (para que la ruta HTTP responda 400 con un mensaje claro).
+ */
+export async function resolverTiemposParaCotizar(
+  slug: string,
+  estilo: string,
+  varianteId: string | undefined,
+): Promise<TiempoCalibrado[] | null> {
+  const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
+  if (!tenant) return null;
+
+  const estiloTenant = await prisma.estiloTenant.findUnique({
+    where: { tenantId_estilo: { tenantId: tenant.id, estilo } },
+    include: { tiempos: true, variantes: { include: { tiempos: true } } },
+  });
+  if (!estiloTenant) {
+    throw new Error(`Este estudio todavía no calibró el estilo "${estilo}".`);
+  }
+
+  if (estiloTenant.variantes.length > 0) {
+    if (!varianteId) {
+      throw new Error(`El estilo "${estilo}" tiene variantes — elegí una para cotizar.`);
+    }
+    const variante = estiloTenant.variantes.find((v) => v.id === varianteId);
+    if (!variante) {
+      throw new Error(`La variante elegida no existe para el estilo "${estilo}".`);
+    }
+    return variante.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm }));
+  }
+
+  return estiloTenant.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm }));
 }

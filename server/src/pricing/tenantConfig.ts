@@ -36,21 +36,45 @@ export async function cargarConfigTenant(slug: string): Promise<TenantPricingCon
 }
 
 /**
- * Carga solo las OPCIONES públicas de un tenant (nombres, sin precios ni
- * multiplicadores) — lo que usa el formulario de cotización del cliente
- * final para poblar sus selects. Es lo único que debería servir un
- * endpoint sin autenticación.
+ * Carga solo las OPCIONES públicas de un tenant (nombres, sin minutos
+ * calibrados) — lo que usa el formulario de cotización del cliente final
+ * para poblar sus selects. Por estilo, solo las zonas que el tatuador
+ * efectivamente calibró (no las 28 genéricas) y sus variantes libres si
+ * definió alguna. Es lo único que debería servir un endpoint sin auth.
  */
 export async function cargarOpcionesPublicas(slug: string): Promise<TenantPublicOptions | null> {
-  const config = await cargarConfigTenant(slug);
-  if (!config) return null;
+  const tenant = await prisma.tenant.findUnique({
+    where: { slug },
+    include: {
+      estilos: {
+        include: { tiempos: true, variantes: { select: { id: true, nombre: true } } },
+        orderBy: { estilo: "asc" },
+      },
+    },
+  });
+  if (!tenant) return null;
 
   return {
-    nombre: config.nombre,
-    moneda: config.moneda,
-    zonas: config.dificultadPorZona.map((z) => z.zona),
-    tecnicas: config.tecnicas.map((t) => t.nombre),
+    nombre: tenant.nombre,
+    moneda: tenant.moneda,
+    estilos: tenant.estilos
+      .filter((e) => e.tiempos.length > 0)
+      .map((e) => ({
+        estilo: e.estilo,
+        zonas: [...new Set(e.tiempos.map((t) => t.zona))],
+        variantes: e.variantes,
+      })),
   };
+}
+
+/** Tarifa/piso/fijo del tenant — lo mínimo que necesita el motor para cotizar. */
+export async function cargarParametrosTenant(
+  slug: string,
+): Promise<{ tarifaHoraria: number; minimoEstudio: number; fijoPreparacion: number } | null> {
+  return prisma.tenant.findUnique({
+    where: { slug },
+    select: { tarifaHoraria: true, minimoEstudio: true, fijoPreparacion: true },
+  });
 }
 
 /** Datos de un tenant necesarios para el login (nunca exponer passwordHash vía API). */

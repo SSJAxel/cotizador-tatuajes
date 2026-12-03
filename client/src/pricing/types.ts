@@ -22,21 +22,31 @@ export interface TenantPricingConfig {
 
 /**
  * Lo que ve el CLIENTE final para poblar el formulario público: solo
- * nombres/opciones, nunca precios, multiplicadores ni recargos internos
- * del tatuador (eso vive únicamente en TenantPricingConfig).
+ * nombres/opciones, nunca minutos calibrados. Por estilo, solo las zonas
+ * que el tatuador efectivamente calibró y sus variantes libres si definió
+ * alguna.
  */
 export interface TenantPublicOptions {
   nombre: string;
   moneda: string;
-  zonas: string[];
-  tecnicas: string[];
+  estilos: {
+    estilo: string;
+    zonas: string[];
+    variantes: { id: string; nombre: string }[];
+  }[];
 }
 
-/** Lo que completa el CLIENTE final en el formulario público de cotización. */
+/**
+ * Lo que completa el CLIENTE final en el formulario público. El estilo es
+ * el input principal — el motor lee los minutos que el tatuador calibró
+ * para ESE estilo en esa zona. `varianteId` es obligatorio solo si ese
+ * estilo tiene variantes definidas.
+ */
 export interface QuoteInput {
-  tamanoCm: number;
+  estilo: string;
   zona: string;
-  tecnica: string;
+  tamanoCm: number;
+  varianteId?: string;
 }
 
 export interface AuthResponse {
@@ -53,5 +63,6 @@ export interface QuoteResult {
     minimoEstudio: number;
     aplicoMinimo: boolean;
     precioFinal: number;
+    escalaDerivada: boolean;
   };
 }

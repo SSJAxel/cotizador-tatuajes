@@ -27,14 +27,30 @@ export function QuoteForm() {
       })
       .then((cfg) => {
         setConfig(cfg);
-        setInput({
-          tamanoCm: 10,
-          zona: cfg.zonas[0],
-          tecnica: cfg.tecnicas[0],
-        });
+        const primerEstilo = cfg.estilos[0];
+        if (primerEstilo) {
+          setInput({
+            estilo: primerEstilo.estilo,
+            zona: primerEstilo.zonas[0],
+            tamanoCm: 10,
+            varianteId: primerEstilo.variantes[0]?.id,
+          });
+        }
       })
       .catch((err) => setConfigError((err as Error).message));
   }, []);
+
+  function cambiarEstilo(estilo: string) {
+    if (!config) return;
+    const estiloCfg = config.estilos.find((e) => e.estilo === estilo);
+    if (!estiloCfg) return;
+    setInput((prev) => ({
+      estilo,
+      zona: estiloCfg.zonas[0],
+      tamanoCm: prev?.tamanoCm ?? 10,
+      varianteId: estiloCfg.variantes[0]?.id,
+    }));
+  }
 
   // Reveal al entrar en viewport. Se re-corre cuando ya hay config (el
   // contenido real recién existe en el DOM en ese momento). Sin librerías.
@@ -133,6 +149,23 @@ export function QuoteForm() {
     );
   }
 
+  if (config && config.estilos.length === 0) {
+    return (
+      <div className="quote-page">
+        <section className="state-screen">
+          <p className="hero__eyebrow">
+            <span className="dot" />
+            Sin estilos calibrados
+          </p>
+          <h1>Este estudio todavía no calibró ningún estilo.</h1>
+          <p className="state-screen__msg">
+            Todavía no hay información suficiente para cotizar. Volvé a probar más tarde.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
   if (!config || !input) {
     return (
       <div className="quote-page">
@@ -164,6 +197,8 @@ export function QuoteForm() {
       </div>
     );
   }
+
+  const estiloActual = config.estilos.find((e) => e.estilo === input.estilo) ?? config.estilos[0];
 
   return (
     <div className="quote-page">
@@ -216,6 +251,44 @@ export function QuoteForm() {
         <section className="quote-panel" data-reveal>
           <form className="quote-form-fields" onSubmit={onSubmit}>
             <label>
+              Estilo
+              <select value={input.estilo} onChange={(e) => cambiarEstilo(e.target.value)}>
+                {config.estilos.map(({ estilo }) => (
+                  <option key={estilo} value={estilo}>
+                    {ETIQUETAS[estilo] ?? estilo}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Zona del cuerpo
+              <select value={input.zona} onChange={(e) => actualizar("zona", e.target.value)}>
+                {estiloActual.zonas.map((zona) => (
+                  <option key={zona} value={zona}>
+                    {ETIQUETAS[zona] ?? zona}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {estiloActual.variantes.length > 0 && (
+              <label>
+                Variante
+                <select
+                  value={input.varianteId ?? ""}
+                  onChange={(e) => actualizar("varianteId", e.target.value)}
+                >
+                  {estiloActual.variantes.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label>
               Tamaño (cm)
               <input
                 type="number"
@@ -224,28 +297,6 @@ export function QuoteForm() {
                 onChange={(e) => actualizar("tamanoCm", Number(e.target.value))}
                 required
               />
-            </label>
-
-            <label>
-              Zona del cuerpo
-              <select value={input.zona} onChange={(e) => actualizar("zona", e.target.value)}>
-                {config.zonas.map((zona) => (
-                  <option key={zona} value={zona}>
-                    {ETIQUETAS[zona] ?? zona}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Técnica
-              <select value={input.tecnica} onChange={(e) => actualizar("tecnica", e.target.value)}>
-                {config.tecnicas.map((tecnica) => (
-                  <option key={tecnica} value={tecnica}>
-                    {ETIQUETAS[tecnica] ?? tecnica}
-                  </option>
-                ))}
-              </select>
             </label>
 
             <button type="submit" className="btn-primary" disabled={cargando}>
@@ -306,6 +357,12 @@ export function QuoteForm() {
                     </li>
                   )}
                 </ul>
+                {!resultado.desglose.escalaDerivada && input.tamanoCm !== 10 && (
+                  <p className="quote-breakdown__nota">
+                    Estimación aproximada para este tamaño — el tatuador todavía no calibró
+                    cómo escala su tiempo con el tamaño en esta zona.
+                  </p>
+                )}
               </details>
             </div>
           ) : (

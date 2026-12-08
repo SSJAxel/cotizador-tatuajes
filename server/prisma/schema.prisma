@@ -37,6 +37,7 @@ model Tenant {
   horarios           Horario[]
   resetTokens        PasswordResetToken[]
   estilos            EstiloTenant[]
+  cotizaciones       Cotizacion[]
 }
 
 /**
@@ -146,6 +147,46 @@ model PasswordResetToken {
   createdAt DateTime  @default(now())
 
   @@index([tenantId])
+}
+
+/**
+ * Cada cotización del cliente final queda guardada con un CÓDIGO único y
+ * corto, para que el tatuador la busque, revise si el precio tuvo sentido
+ * frente al trabajo real, y deje su feedback — el loop de calibración que
+ * faltaba (antes el motor nunca sabía si acertaba o no). Snapshot de los
+ * parámetros usados en el momento: si el tatuador cambia su tarifa después,
+ * la cotización vieja no cambia retroactivamente.
+ */
+model Cotizacion {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  codigo   String @unique
+
+  estilo         String
+  zona           String
+  tamanoCm       Int
+  varianteId     String?
+  varianteNombre String?
+
+  horasEstimadas  Float
+  tarifaHoraria   Float
+  costoTiempo     Float
+  fijoPreparacion Float
+  minimoEstudio   Float
+  aplicoMinimo    Boolean
+  escalaDerivada  Boolean
+  precioEstimado  Float
+
+  // "sin_revisar" | "correcta" | "incorrecta" — el tatuador la marca después
+  // de ver cómo salió el trabajo real, para saber si su calibración midió bien.
+  estadoFeedback     String    @default("sin_revisar")
+  comentarioTatuador String?
+  revisadaAt         DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
 }
 
 /** multiplicador >1 = zona más lenta/difícil de tatuar; <1 = más rápida. */

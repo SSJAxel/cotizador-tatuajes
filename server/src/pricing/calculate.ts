@@ -1,4 +1,4 @@
-import { ZONAS_EXCLUIDAS, type QuoteInput, type QuoteResult } from "./types.js";
+import { ZONAS_EXCLUIDAS, type QuoteInput, type ResultadoCalculo } from "./types.js";
 
 /** Tarifa/piso/fijo del tenant — ya no se usan dificultadPorZona/tecnicas acá. */
 export interface ParametrosTenant {
@@ -55,7 +55,7 @@ export function calcularCotizacion(
   tenant: ParametrosTenant,
   tiempos: TiempoCalibrado[],
   input: QuoteInput,
-): QuoteResult {
+): ResultadoCalculo {
   if ((ZONAS_EXCLUIDAS as readonly string[]).includes(input.zona)) {
     throw new Error(`La zona "${input.zona}" no está permitida.`);
   }

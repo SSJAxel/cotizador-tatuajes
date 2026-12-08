@@ -322,6 +322,11 @@ export function QuoteForm() {
               <p className="quote-summary-price">
                 {config.moneda} {precioAnim.toLocaleString("es-AR")}
               </p>
+              <p className="quote-summary-codigo">
+                Código de esta cotización: <strong>{resultado.codigo}</strong>
+                <br />
+                Guardalo y mostráselo al tatuador cuando reserves tu turno.
+              </p>
               <details className="quote-breakdown">
                 <summary>Ver desglose</summary>
                 <ul>

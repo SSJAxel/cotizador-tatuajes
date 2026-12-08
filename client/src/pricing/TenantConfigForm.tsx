@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { AuthResponse, TenantPricingConfig } from "./types";
 import { PLANTILLA_ESTANDAR } from "./fixtures";
 import { QuizCalibracion } from "./QuizCalibracion";
+import { Cotizaciones } from "./Cotizaciones";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 const PASSWORD_MIN_LARGO = 8;
@@ -60,7 +61,7 @@ function actualizarEnLista<T>(lista: T[], index: number, cambios: Partial<T>): T
 }
 
 type Modo = "elegir_slug" | "registro" | "login" | "olvido" | "editar";
-type Seccion = "estudio" | "estilos" | "cuenta";
+type Seccion = "estudio" | "estilos" | "cotizaciones" | "cuenta";
 
 /** Íconos SVG inline (sin emoji) — stroke en currentColor para heredar el color del contexto. */
 function Icono({ nombre }: { nombre: Seccion }) {
@@ -91,6 +92,15 @@ function Icono({ nombre }: { nombre: Seccion }) {
       </svg>
     );
   }
+  if (nombre === "cotizaciones") {
+    return (
+      <svg {...comun} aria-hidden="true">
+        <path d="M6 3h9l3 3v15H6z" />
+        <path d="M15 3v3h3" />
+        <path d="M9 12h6M9 16h6M9 8h3" />
+      </svg>
+    );
+  }
   return (
     <svg {...comun} aria-hidden="true">
       <circle cx="12" cy="8" r="4" />
@@ -102,6 +112,7 @@ function Icono({ nombre }: { nombre: Seccion }) {
 const SECCIONES: { id: Seccion; label: string }[] = [
   { id: "estudio", label: "Mi estudio" },
   { id: "estilos", label: "Estilos & tiempos" },
+  { id: "cotizaciones", label: "Cotizaciones" },
   { id: "cuenta", label: "Cuenta" },
 ];
 
@@ -751,6 +762,13 @@ export function TenantConfigForm() {
           {token && (
             <div style={{ display: seccion === "estilos" ? "block" : "none" }}>
               <QuizCalibracion slug={slug} token={token} />
+            </div>
+          )}
+
+          {/* ---------- COTIZACIONES ---------- */}
+          {token && (
+            <div style={{ display: seccion === "cotizaciones" ? "block" : "none" }}>
+              <Cotizaciones slug={slug} token={token} />
             </div>
           )}
 

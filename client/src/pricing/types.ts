@@ -54,6 +54,8 @@ export interface AuthResponse {
 }
 
 export interface QuoteResult {
+  /** Código corto con el que el tatuador busca esta cotización y deja feedback. */
+  codigo: string;
   precioEstimado: number;
   desglose: {
     horasEstimadas: number;
@@ -65,4 +67,19 @@ export interface QuoteResult {
     precioFinal: number;
     escalaDerivada: boolean;
   };
+}
+
+export type EstadoFeedback = "sin_revisar" | "correcta" | "incorrecta";
+
+/** Cotización guardada que el tatuador busca/revisa en el panel ("Cotizaciones"). */
+export interface CotizacionResumen {
+  codigo: string;
+  estilo: string;
+  zona: string;
+  tamanoCm: number;
+  varianteNombre: string | null;
+  precioEstimado: number;
+  estadoFeedback: EstadoFeedback;
+  comentarioTatuador: string | null;
+  createdAt: string;
 }

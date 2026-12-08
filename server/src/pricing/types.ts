@@ -71,7 +71,8 @@ export interface AuthResponse {
   token: string;
 }
 
-export interface QuoteResult {
+/** Lo que calcula el motor puro — sin el código, que se asigna recién al persistir. */
+export interface ResultadoCalculo {
   precioEstimado: number;
   desglose: {
     horasEstimadas: number;
@@ -90,4 +91,12 @@ export interface QuoteResult {
      */
     escalaDerivada: boolean;
   };
+}
+
+/**
+ * Lo que recibe el cliente final: el cálculo más el código corto único con
+ * el que el tatuador la va a buscar y revisar después (ver cotizaciones.ts).
+ */
+export interface QuoteResult extends ResultadoCalculo {
+  codigo: string;
 }

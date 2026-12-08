@@ -423,6 +423,22 @@
   margin-bottom: var(--space-6);
 }
 
+.quote-summary-codigo {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.quote-summary-codigo strong {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .quote-summary-empty {
   color: var(--muted);
   font-size: 0.9375rem;
@@ -1447,4 +1463,57 @@
   display: block;
   width: 100%;
   margin-top: 0.3rem;
+}
+
+/* ---------- Cotizaciones con código ---------- */
+.cotizaciones-buscar {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1.25rem 0;
+  max-width: 420px;
+}
+.cotizaciones-buscar input {
+  flex: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cotizaciones-resultado {
+  margin-bottom: 1.5rem;
+}
+.panel-nav--chica {
+  margin: 0 0 1.25rem;
+}
+.cotizacion-card__meta {
+  font-size: 0.8rem;
+  color: var(--color-muted-foreground);
+  margin: -0.4rem 0 0;
+}
+.cotizacion-card__meta strong {
+  color: var(--color-foreground);
+  letter-spacing: 0.06em;
+}
+.cotizacion-card__comentario {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--color-muted-foreground);
+}
+.cotizacion-card__comentario textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  resize: vertical;
+}
+.estado-sin_revisar {
+  background: var(--color-surface);
+  color: var(--color-muted-foreground);
+}
+.estado-correcta {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.estado-incorrecta {
+  background: rgba(255, 90, 60, 0.12);
+  color: #b4521f;
 }

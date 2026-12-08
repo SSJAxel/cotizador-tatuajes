@@ -12,6 +12,12 @@ import {
 import { enviarMailResetPassword } from "./mailer.js";
 import { calcularCotizacion } from "./pricing/calculate.js";
 import {
+  actualizarFeedback,
+  buscarCotizacion,
+  crearCotizacion,
+  listarCotizaciones,
+} from "./pricing/cotizaciones.js";
+import {
   borrarCalibracionEstilo,
   borrarVariante,
   cargarCalibracion,
@@ -326,7 +332,61 @@ app.post("/tenants/:slug/quote", async (req, res) => {
     }
 
     const resultado = calcularCotizacion(parametros, tiempos, input);
-    res.json(resultado);
+    const codigo = await crearCotizacion(req.params.slug, input, resultado);
+    if (!codigo) {
+      res.status(404).json({ error: `No existe el tenant "${req.params.slug}".` });
+      return;
+    }
+
+    res.json({ ...resultado, codigo });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+// --- Cotizaciones con código (panel del tatuador, autenticado) ---
+// Guardadas al cotizar (ver POST /quote arriba) para que el tatuador las
+// busque, revise contra el trabajo real y deje feedback — el loop de
+// calibración con datos reales que le faltaba al motor.
+
+app.get("/tenants/:slug/cotizaciones", requireAuthDeTenant, async (req, res) => {
+  const { estado } = req.query as { estado?: string };
+  const cotizaciones = await listarCotizaciones(req.params.slug, estado);
+  res.json(cotizaciones);
+});
+
+app.get("/tenants/:slug/cotizaciones/:codigo", requireAuthDeTenant, async (req, res) => {
+  const cotizacion = await buscarCotizacion(req.params.slug, req.params.codigo);
+  if (!cotizacion) {
+    res.status(404).json({ error: `No existe ninguna cotización con el código "${req.params.codigo}".` });
+    return;
+  }
+  res.json(cotizacion);
+});
+
+app.put("/tenants/:slug/cotizaciones/:codigo", requireAuthDeTenant, async (req, res) => {
+  const { estadoFeedback, comentarioTatuador } = req.body as {
+    estadoFeedback?: string;
+    comentarioTatuador?: string | null;
+  };
+
+  if (!estadoFeedback) {
+    res.status(400).json({ error: 'Falta "estadoFeedback" en el body.' });
+    return;
+  }
+
+  try {
+    const actualizada = await actualizarFeedback(
+      req.params.slug,
+      req.params.codigo,
+      estadoFeedback,
+      comentarioTatuador ?? null,
+    );
+    if (!actualizada) {
+      res.status(404).json({ error: `No existe ninguna cotización con el código "${req.params.codigo}".` });
+      return;
+    }
+    res.json(actualizada);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }

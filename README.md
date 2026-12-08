@@ -145,6 +145,18 @@ QuoteInput {
 
 ## Rediseño del motor de precio (2026-09-25): horas × tarifa, no por tamaño
 
+> **Esta sección también quedó parcialmente superada.** El modelo de abajo
+> (horas = tamaño/cmPorHora × dificultad[zona] × multHoras[técnica], con
+> calidad de producto y horario como extras) fue el paso intermedio correcto
+> (tiempo, no tamaño, como unidad real) pero seguía siendo **estimado por
+> multiplicadores abstractos**, no por tiempo medido del propio tatuador. El
+> modelo vigente (ver "Quiz de calibración por estilo" y "Motor conectado al
+> quiz" más abajo) reemplaza zona/técnica genéricas por minutos reales que el
+> tatuador calibra, y sacó por completo calidad de producto y horario del
+> motor. Se deja esta sección como registro de cómo se llegó hasta el modelo
+> de horas × tarifa (esa parte sigue vigente), no como referencia de los
+> inputs/campos actuales.
+
 El usuario frenó el trabajo de cargar la config real de LusiTattoo con una
 observación de fondo: el modelo de arriba (precio por cm) no refleja cómo
 cotizan los tatuadores de verdad. Investigación de mercado antes de tocar
@@ -184,7 +196,7 @@ código.
   costo; con la inflación de insumos algunos ya migraron a cobrar "por
   sesión" directamente porque el costo por cm dejó de tener sentido.
 
-### Modelo vigente
+### Modelo de ese momento (horas × tarifa con multiplicadores — superado por el quiz)
 
 ```
 horas_estimadas  = (tamaño_cm / cm_por_hora) × dificultad[zona] × mult_horas[técnica]
@@ -212,7 +224,7 @@ Diferencias clave respecto al modelo superado:
 - Redondeo de horas a pasos de media hora (`Math.ceil(horas*2)/2`) porque los
   estudios bloquean turnos en franjas de media hora, no minutos exactos.
 
-### Modelo de datos vigente
+### Modelo de datos de ese momento (superado — ver "Base de datos" abajo para el vigente)
 
 ```
 TenantPricingConfig {
@@ -377,11 +389,178 @@ especialización se reescribió para verificar solo el multiplicador de horas
 de la técnica) — sigue en 8/8 verde. `lusitattoo` también se actualizó vía
 API para sacarle el campo.
 
-## Vista 3D (v2 — investigada, no iniciada)
+## Quiz de calibración por estilo (2026-10-07/08): tiempo medido, no multiplicador abstracto
+
+El modelo de "Rediseño del motor de precio" de arriba seguía pidiéndole al
+tatuador calibrar **46 constantes abstractas a ciegas** (28 zonas ×
+multiplicador + 18 técnicas × multiplicador) — "todo un día probando hasta
+que dé algo parecido" a la realidad. La solución: el tatuador calibra **por
+estilo**, en **minutos** (lenguaje que entiende), viendo una foto de
+referencia — no multiplicadores sin unidad física.
+
+- **ESTILO** = el *look* que el cliente elige y reconoce (lettering,
+  neotribal, realismo, dotwork, etc. — 17 estilos reales de LusiTattoo, ver
+  `ESTILOS` en `client/src/pricing/quizData.ts`).
+- **TÉCNICA** = el *método de ejecución* donde vive el tiempo real (línea
+  fina, relleno grande, puntillismo de arrastre, color, handpoke... 12
+  técnicas con sus agujas reales, ver `TECNICAS` en `quizData.ts`). Un
+  estilo combina una o más técnicas (ej. lettering = línea fina +
+  puntillismo de arrastre) — el tatuador las declara por multi-select al
+  calibrar el estilo.
+- **3 niveles** por estilo (`sabe` / `practicando` / `se_anima`): la
+  dificultad queda *aprendida de cada artista* por el tiempo que responda,
+  no impuesta por un multiplicador genérico del sistema.
+- **10 zonas** se preguntan en el quiz (no las 28 del motor viejo — calidad
+  del dato > cantidad), elegidas para cubrir el espectro de dolor 3→9
+  (`QUIZ_ZONAS`/`DOLOR_POR_ZONA` en `quizData.ts`, grounded en pain charts de
+  tattooing101 + hyperinkers). El resto de zonas queda pendiente de
+  interpolar por dolor (no implementado todavía — ver Próximos pasos).
+- **Color no es estilo ni "técnica con color"**: es su propia técnica; la
+  cantidad de colores queda como dimensión aparte a futuro.
+
+Modelo de datos: `EstiloTenant` (estilo + nivel + técnicas) → `TiempoEstiloZona`
+(minutos por zona, a un tamaño de referencia). Endpoints autenticados
+`GET/PUT/DELETE /tenants/:slug/calibracion[/:estilo]` en
+`server/src/pricing/quizCalibracion.ts`. Fotos de referencia por estilo:
+assets estáticos en `client/public/estilos/<slug>.jpg`, con fallback a
+placeholder si falta el archivo (`FotoReferencia` en `QuizCalibracion.tsx`).
+
+## Variantes libres por tatuador + segundo tamaño por zona (2026-12-03)
+
+El quiz básico asumía un único tamaño de referencia (10cm) por zona y no
+dejaba declarar que algo (color, sombreado pesado, lo que sea) cambia el
+tiempo dentro de un mismo estilo — y eso se decide distinto según cómo
+trabaja cada tatuador, no por una lista que imponga el sistema.
+
+- `TiempoEstiloZona` ahora acepta **más de un tamaño por zona** (opcional).
+  Si el tatuador carga un segundo punto, el motor deriva el exponente de
+  escala de SUS dos puntos reales (pendiente log-log de una ley potencial,
+  `estimarMinutos` en `calculate.ts`); si no hay segundo punto, usa escala
+  lineal neutra (exponente 1) — nunca le atribuye al tatuador una curvatura
+  que no confirmó. Esto queda marcado en el desglose (`escalaDerivada`) para
+  que el cliente sepa si el precio a ese tamaño es una extrapolación.
+- **`VarianteEstilo`** nueva: nombre **libre, definido por el propio
+  tatuador** (ej. "Con color" / "Sin color"), con sus propios minutos por
+  zona. Cero variantes por defecto — no hay catálogo de variantes posibles
+  ni de qué estilos "deberían" tenerlas. Si un estilo tiene variantes, el
+  cliente final elige una para cotizar y la calibración base deja de usarse
+  para ese estilo.
+- Panel del tatuador: toggle "+ agregar otro tamaño" por zona dentro del
+  quiz, y sección de variantes (crear/editar/quitar) dentro de cada estilo
+  ya calibrado. Endpoints `PUT/DELETE /tenants/:slug/calibracion/:estilo/variantes[/:varianteId]`.
+
+## Motor conectado al quiz: estilo como input del cliente (2026-12-03)
+
+Hasta acá el quiz calibraba datos reales pero el formulario público seguía
+cotizando con los multiplicadores manuales de `ZonaDificultad`/`Tecnica` del
+"Rediseño del motor de precio" — dos sistemas en paralelo, sin conectar.
+Ahora el motor lee **directo** los minutos calibrados.
+
+- El cliente final elige **estilo** (no zona+técnica genéricas) — el estilo
+  implica sus técnicas, el cliente no necesita saber de agujas. `QuoteInput`
+  pasó a `{ estilo, zona, tamanoCm, varianteId? }`; técnica ya no es input
+  del cliente.
+- `TenantPublicOptions` expone los **estilos calibrados** con sus zonas y
+  variantes (solo las zonas que el tatuador efectivamente calibró para ese
+  estilo, no las 28 genéricas) — ya no expone zonas/técnicas genéricas.
+- `resolverTiemposParaCotizar` (`quizCalibracion.ts`) resuelve la variante
+  elegida o, si el estilo no tiene variantes, su calibración base.
+- Las tablas viejas (`ZonaDificultad`/`Tecnica`, pantalla "Avanzado" del
+  panel) quedan intactas en la DB sin tocar — simplemente dejaron de
+  alimentar la cotización pública. No se borraron porque no hay garantía de
+  que algún tenant no las esté usando todavía; limpiarlas del todo es una
+  migración destructiva que no se justificó hacer todavía.
+- `calidadProducto` y `horario` (el otro extra fijo + recargo % del modelo
+  de "horas × tarifa") se sacaron por completo del motor en el mismo tramo:
+  calidad de producto era decisión del tatuador, no del cliente, y
+  capicotizador no maneja agenda/turnos — no correspondía que el horario
+  del turno afectara el precio estimado. Las tablas `CalidadProducto`/
+  `Horario` quedaron huérfanas en la DB (sin migración destructiva, mismo
+  criterio que arriba).
+- Fórmula vigente: `precio = max(mínimo_estudio, tarifa × horas + fijoPreparación)`,
+  con `horas` derivadas de los minutos calibrados (ver sección anterior) en
+  vez de `tamaño/cmPorHora × dificultad × multHoras`. El mínimo de estudio
+  sigue siendo un piso duro.
+- `calculate.test.ts` se reescribió para el modelo nuevo (zona/estilo
+  calibrados en vez de multiplicadores), 10/10 verde, incluye el caso de
+  piso duro y el de escala derivada vs. lineal neutra.
+
+## Panel premium del tatuador + rediseño visual claro (2026-10-07/08)
+
+Pasada grande de diseño sobre el panel, validada como v1 por el usuario bajo
+el principio **"la estética lo es todo, intimida a la competencia"** y "la
+minuciosidad es el moat" — no aguar el onboarding para hacerlo más rápido,
+el que paga por un cotizador no le da fiaca configurarlo.
+
+- **Tema claro editorial** (reemplaza el tema oscuro violeta/verde de la
+  pasada anterior): fondo `#eeeae0`, tipografía Syne/Manrope reemplazada por
+  Inter + Space Grotesk, marca "capicotizador", hero con reveals al entrar
+  en viewport y marquee de estilos en `QuoteForm.tsx`.
+- **Navegación por secciones** (`panel-nav`, segmented control, íconos SVG
+  inline sin emoji — misma estética validada en otros proyectos del
+  usuario): **Mi estudio** (identidad + tarifa, con los multiplicadores
+  manuales viejos plegados en "Avanzado"), **Estilos & tiempos** (el quiz,
+  con tarjetas agrupadas por nivel y barra de progreso), **Cotizaciones**
+  (ver sección propia más abajo), **Cuenta**.
+- **Sesión persistida en `localStorage`** (`cotizador_sesion`: slug + token)
+  — resuelve el límite que quedaba documentado de "se pierde al recargar".
+  Al montar, si hay sesión guardada se intenta recuperar la config con ese
+  token; si el JWT venció (401), se limpia y se muestra el login normal.
+  F5 ya no desloguea.
+- Las secciones "Estilos & tiempos" y "Cotizaciones" se mantienen siempre
+  montadas (ocultas con `display:none` vía CSS) al cambiar de pestaña — para
+  no perder el quiz en curso ni re-fetchear la lista de cotizaciones cada
+  vez, mismo patrón que ya se usaba para no perder la sesión entre "Cliente"
+  y "Tatuador" en `App.tsx`.
+
+## Cotizaciones con código (2026-12-08)
+
+El quiz calibra con datos reales, pero no había ningún loop de vuelta: el
+tatuador nunca sabía si una cotización concreta terminó siendo acertada
+frente al trabajo real. Cada cotización del cliente final ahora queda
+guardada con un **código corto único** (6 caracteres, alfabeto sin
+`0/O/1/I/L` para que se lea y se dicte sin ambigüedad — `generarCodigo` en
+`server/src/pricing/cotizaciones.ts`), que el cliente ve junto al precio y
+le muestra al tatuador al reservar el turno.
+
+- `POST /tenants/:slug/quote` ahora persiste un snapshot de la cotización
+  (estilo, zona, tamaño, variante, desglose completo) y devuelve el
+  `codigo` junto al precio. El snapshot es un registro histórico: si el
+  tatuador cambia su tarifa después, la cotización vieja no cambia
+  retroactivamente.
+- Panel del tatuador, sección **Cotizaciones**: buscador por código +
+  lista filtrable (Todas / Sin revisar / Acertadas / Para ajustar). Cada
+  tarjeta tiene una nota libre y dos botones de feedback ("Estuvo bien
+  calculada" / "Hay que ajustar la calibración") que escriben
+  `estadoFeedback` (`sin_revisar` | `correcta` | `incorrecta`) +
+  `comentarioTatuador`.
+- Endpoints autenticados: `GET /tenants/:slug/cotizaciones` (lista,
+  `?estado=` opcional), `GET /tenants/:slug/cotizaciones/:codigo` (búsqueda
+  puntual), `PUT /tenants/:slug/cotizaciones/:codigo` (feedback). Un tenant
+  no puede ver cotizaciones de otro: `requireAuthDeTenant` ya rechaza
+  (401) un token emitido para otro slug antes de llegar a la lógica de
+  búsqueda.
+- Pensado como el insumo real para cerrar el loop de calibración: con
+  suficientes cotizaciones marcadas, el tatuador (o el asistente en su
+  nombre) puede ajustar los minutos calibrados del quiz con datos de
+  trabajos reales, no solo con la estimación inicial.
+- 15/15 tests (3 nuevos de `generarCodigo`: largo, alfabeto, no-colisión en
+  500 tiradas). Verificado contra la DB real (Postgres, no mocks) vía API
+  directa: cotizar → código → buscarlo → listar → filtrar por estado →
+  dejar feedback → el filtro lo refleja; y verificado en navegador real con
+  Playwright (instalado/desinstalado temporal, mismo patrón de siempre): el
+  cliente final ve el código en `QuoteForm.tsx`, y en el panel la búsqueda
+  por código, el botón de feedback y el filtro "Para ajustar" funcionan de
+  punta a punta sin errores de consola.
+
+## Vista 3D (mock v1 implementado, capa paramétrica de peso/altura sin iniciar)
 
 Modelo humano 3D con peso y altura ajustables, sobre el que se superpone el
-diseño elegido. Pensado como capa posterior al motor de precio, no como
-parte del v1.
+diseño elegido, es la visión completa. Lo implementado hasta ahora (ver
+subsecciones abajo) es un v1 de validación barata: un solo cuerpo fijo
+(exportado de MakeHuman) + drag/rotate/scale del diseño, sin peso/altura
+ajustable todavía — esa capa paramétrica queda pendiente de si el v1
+engancha con tatuadores reales (ver Próximos pasos).
 
 **Stack técnico recomendado** (ver investigación completa más abajo):
 
@@ -543,13 +722,15 @@ Postgres + Prisma. **Local y separado del Postgres de booking-saas**
 propio en la raíz).
 
 - `server/prisma/schema.prisma` — un modelo `Tenant` con relaciones 1-N a
-  `ZonaDificultad`, `Tecnica`, `NivelEspecializacion`, `CalidadProducto` y
-  `Horario` (cada uno = una fila de las listas de `TenantPricingConfig`).
-  `tarifaHoraria`/`minimoEstudio`/`cmPorHora` viven como columnas planas en
-  `Tenant` (son un único valor, no una lista) — ver "Rediseño del motor de
-  precio" más abajo, reemplazaron a `agujasIncluidas`/`agujasPrecioExtra`
-  (2026-09-25). Las zonas íntimas excluidas siguen hardcodeadas en código
-  (`ZONAS_EXCLUIDAS`), no en la DB.
+  `ZonaDificultad`, `Tecnica`, `CalidadProducto` y `Horario` (las listas del
+  modelo "horas × tarifa" viejo — ver nota de SUPERADO más arriba, quedaron
+  huérfanas sin migración destructiva) y a `EstiloTenant` → `TiempoEstiloZona`
+  + `VarianteEstilo` → `TiempoVarianteZona` (el quiz de calibración vigente,
+  ver esa sección) y a `Cotizacion` (snapshot + feedback de cada cotización
+  con código, ver esa sección). `tarifaHoraria`/`minimoEstudio`/`cmPorHora`/
+  `fijoPreparacion` viven como columnas planas en `Tenant` (un único valor
+  por tenant, no una lista). Las zonas íntimas excluidas siguen hardcodeadas
+  en código (`ZONAS_EXCLUIDAS`), no en la DB.
 - `server/prisma/seed.ts` — crea un tenant `demo` con los mismos valores
   que antes vivían en `fixtures.ts`.
 - **Nota de Prisma**: se usa la v6.19.3, no la v7 (última estable). Prisma
@@ -584,112 +765,144 @@ cd server
 npx vitest run
 ```
 
+## Deploy (Render, 2026-12-08)
+
+`render.yaml` en la raíz es un **Blueprint** de Render: provisiona de una
+sola vez la base Postgres, el Web Service del server y el Static Site del
+client, con las env vars cruzadas entre sí (no hay que tipear nada a mano
+salvo conectar el repo).
+
+- **Qué hace el blueprint**: `DATABASE_URL` se conecta sola a la base
+  (`fromDatabase`), `JWT_SECRET` se genera random (`generateValue: true`,
+  nunca lo pone el usuario ni queda en el repo), `CLIENT_URL` y
+  `VITE_API_URL` apuntan a los nombres de servicio fijados en el YAML
+  (`cotizador-tatuajes` / `cotizador-tatuajes-api` — si esos nombres ya
+  están tomados en `*.onrender.com`, Render los va a renombrar y hay que
+  corregir esas dos env vars a mano después del primer deploy).
+- **Start command del server** corre `prisma migrate deploy` antes de
+  levantar — aplica migraciones pendientes solo (nunca `migrate dev`, que
+  pide confirmación interactiva y no sirve en prod).
+- **SMTP sin configurar a propósito**: "olvidé mi contraseña" no va a
+  mandar mail hasta que se agreguen `SMTP_HOST`/`SMTP_PORT` reales (un
+  proveedor de mail transaccional) en el dashboard del Web Service del
+  server. El resto del producto (cotizar, calibrar, panel, cotizaciones con
+  código) no depende del mail.
+- **Pasos manuales** (lo único que no puede hacer el blueprint solo):
+  1. Pushear el repo a GitHub (con `render.yaml` incluido).
+  2. En el dashboard de Render: **New → Blueprint** → conectar el repo →
+     Render detecta `render.yaml` y muestra los 3 recursos → **Apply**.
+  3. Primer deploy tarda unos minutos (instala deps, corre `prisma
+     generate`/`migrate deploy`, buildea el client). Plan **free**: el Web
+     Service del server duerme tras 15 min sin tráfico y tarda ~30-50s en
+     el primer request después — esperable para probar desde el celular,
+     no para un cliente real (ver nota de "Stack" más arriba sobre el plan
+     pago).
+  4. `npx tsx prisma/seed.ts` no corre solo en producción (no es parte del
+     start command, a propósito — no se quiere recrear el tenant `demo`
+     en cada deploy). Si se quiere un tenant de prueba en producción,
+     registrarlo a mano vía la pantalla "Tatuador" una vez deployado.
+
 ## Estado actual
 
-Esqueleto funcional de punta a punta con persistencia real, probado en
-navegador real (Playwright):
+Esqueleto funcional de punta a punta con persistencia real (Postgres, no
+mocks), probado en navegador real (Playwright) y contra la DB real vía API.
 
-- `server/` — Express + TypeScript + Prisma/Postgres.
-  - `GET /tenants/:slug/options` — devuelve `TenantPublicOptions`: solo
-    nombres de zonas/técnicas/calidad/horarios, sin ningún precio ni
-    multiplicador. Sin auth — es lo que consume el formulario público del
-    cliente final (`QuoteForm.tsx`).
-  - `POST /tenants/:slug/register` — crea la CUENTA de un tenant nuevo
-    (`{ password }`, mínimo 8 caracteres). No recibe config de precio
-    todavía (eso se completa después, ya autenticado, vía `PUT /config`
-    — así la validación de "listas no vacías" no bloquea la creación de
-    la cuenta). Devuelve `{ token }`. Falla 400 si el slug ya existe.
-  - `POST /tenants/:slug/login` — `{ password }` → `{ token }` (JWT,
-    vence a las 12h) si la contraseña coincide con el hash (bcrypt)
-    guardado. Error genérico "Slug o contraseña incorrectos" tanto si el
-    tenant no existe como si la contraseña es incorrecta, para no
-    facilitar enumerar slugs.
-  - `GET /tenants/:slug/config` y `PUT /tenants/:slug/config` — devuelven
-    o reemplazan la `TenantPricingConfig` completa (con precios y
-    multiplicadores). **Requieren `Authorization: Bearer <token>`**
-    emitido para ese mismo slug (middleware `requireAuthDeTenant` en
-    `src/auth.ts`) — un token de otro tenant da 401. `PUT` sigue
-    validando con `src/pricing/validateConfig.ts` (listas no vacías, sin
-    duplicados, números no negativos, zonas íntimas rechazadas).
-  - `POST /tenants/:slug/quote` — sin auth (es el flujo del cliente
-    final): recibe `QuoteInput`, busca la config del tenant en la DB y
-    calcula (`src/pricing/calculate.ts`).
-  - Contraseñas hasheadas con bcrypt (`bcryptjs`, 10 salt rounds).
-    Tokens firmados con `JWT_SECRET` (ver `.env.example`) — generar uno
-    propio y no versionarlo.
-  - 6 tests con Vitest cubren la fórmula pura (multiplicadores, extras,
-    recargo de horario, rechazo de zonas íntimas) sin tocar la DB ni el
-    login.
-- `client/` — React + Vite + TypeScript, con dos pantallas (switch arriba
-  de todo, sin router — `App.tsx`):
-  - **Cotizador (cliente)** — `src/pricing/QuoteForm.tsx`, carga sus
-    opciones desde `GET /tenants/:slug/options` (público). Debajo del
-    formulario/resultado tiene un toggle "Mostrar vista previa 3D" que monta
-    `src/preview3d/Preview3D.tsx` (ver sección "Cuerpo real de MakeHuman
-    integrado" más abajo) — no forma parte del cálculo de precio, es solo
-    una ayuda visual para el cliente.
-  - **Configuración (tatuador)** — `src/pricing/TenantConfigForm.tsx`.
-    Flujo: escribís un slug → el cliente chequea contra `/options`
-    (público) si ya existe → si no existe, mostrás "Crear tenant" con
-    una contraseña nueva y arrancás de una config vacía para completar; si
-    ya existe, mostrás "Iniciar sesión" con la contraseña → con el token
-    obtenido, `GET`/`PUT /config` para editar y guardar. Botón "Cerrar
-    sesión" descarta el token (solo vive en memoria del componente, no en
-    localStorage — hay que loguearse de nuevo si se recarga la página).
-    **Gotcha corregido (2026-09-25):** `App.tsx` desmontaba por completo
-    `TenantConfigForm`/`QuoteForm` al cambiar de pestaña (`{vista === "x" &&
-    <Componente/>}`), perdiendo la sesión (token, config cargada) con solo
-    cambiar de pestaña, sin ni siquiera recargar la página. Ahora ambas
-    quedan siempre montadas y se ocultan con `display: none` (clase
-    `.vista-oculta`) — cambiar de pestaña ya no destruye el estado. Sigue
-    perdiéndose al recargar la página de verdad (eso es el límite conocido
-    de arriba, sin resolver todavía).
-  - Probado de punta a punta en navegador real con Playwright (instalado
-    y desinstalado temporalmente): crear tenant nuevo → cargar precios →
-    guardar → cerrar sesión → login con password incorrecta (rechazado)
-    → login correcto → config recuperada intacta.
-  - **Pasada de diseño visual** (`index.css` + `App.css`): tema oscuro fijo
-    (no sigue `prefers-color-scheme`, es una decisión de identidad tipo
-    "estudio de tatuajes" — igual que la referencia de manus.im evaluada
-    antes), tipografía Syne (headings) + Manrope (body) vía Google Fonts,
-    paleta violeta/verde generada con la skill `ui-ux-pro-max`.
-    `QuoteForm.tsx` pasó a layout de dos columnas: formulario a la
-    izquierda, panel de resultado sticky a la derecha (en desktop; apilado
-    en mobile) — inspirado en el patrón de UX de "Tinta & Aguja" que se
-    había descartado como base de código. El cálculo sigue siendo por
-    click en "Calcular precio" (round-trip al server), no recálculo en
-    vivo — eso sería un cambio de comportamiento, no de diseño visual, y
-    quedó fuera de esta pasada a propósito. Probado en desktop (1440px) y
-    mobile (390px) con Playwright, sin errores de consola.
+- `server/` — Express + TypeScript + Prisma/Postgres (15/15 tests Vitest,
+  no tocan la DB real — fixtures en memoria para la fórmula pura y para
+  `generarCodigo`).
+  - **Cuenta del tenant**: `POST /register` (crea la cuenta, solo
+    password ≥8 caracteres; la config se completa después ya autenticado),
+    `POST /login` (devuelve JWT, vence a las 12h; error genérico para no
+    enumerar slugs), `PUT /account` (cambiar email/password con sesión
+    activa, pide la password actual), `POST /forgot-password` +
+    `POST /reset-password` (token de un solo uso por mail, vía MailHog en
+    dev — ver detalle más abajo).
+  - **Config de precio**: `GET /tenants/:slug/options` (público, sin auth
+    — nombres de estilos/zonas/variantes calibrados, nunca precios; lo
+    que consume `QuoteForm.tsx`) vs. `GET`/`PUT /tenants/:slug/config`
+    (autenticado, `TenantPricingConfig` completa — hoy solo alimenta los
+    campos de Identidad/Tarifa y el "Avanzado" con los multiplicadores
+    viejos de zona/técnica, que ya no cotizan público, ver nota de
+    SUPERADO más arriba).
+  - **Quiz de calibración**: `GET/PUT/DELETE /tenants/:slug/calibracion[/:estilo]`
+    y `PUT/DELETE /tenants/:slug/calibracion/:estilo/variantes[/:varianteId]`
+    (autenticados) — ver sección "Quiz de calibración por estilo".
+  - **Cotizar**: `POST /tenants/:slug/quote` — sin auth (flujo del cliente
+    final), recibe `QuoteInput` (`{ estilo, zona, tamanoCm, varianteId? }`),
+    resuelve los minutos calibrados y calcula (`src/pricing/calculate.ts`),
+    persiste un snapshot y devuelve `{ ...resultado, codigo }`.
+  - **Cotizaciones con código**: `GET /tenants/:slug/cotizaciones[?estado=]`,
+    `GET /tenants/:slug/cotizaciones/:codigo`, `PUT /tenants/:slug/cotizaciones/:codigo`
+    (autenticados) — ver sección propia.
+  - `requireAuthDeTenant` (`src/auth.ts`) exige `Authorization: Bearer <token>`
+    emitido para el **mismo slug** de la ruta en todos los endpoints
+    autenticados — un token de otro tenant da 401 antes de llegar a
+    cualquier lógica de negocio. Contraseñas con bcrypt (`bcryptjs`, 10
+    salt rounds), tokens firmados con `JWT_SECRET` (`.env.example`).
+- `client/` — React + Vite + TypeScript, dos vistas (switch arriba de
+  todo, sin router — `App.tsx`), **ambas siempre montadas** (ocultas con
+  CSS vía clase `.vista-oculta`, nunca desmontadas) para no perder sesión
+  ni progreso al cambiar de pestaña:
+  - **Cliente** (`src/pricing/QuoteForm.tsx`) — tema claro editorial, hero
+    con reveals, marquee de estilos. El cliente elige estilo → zona
+    (filtrada a las que ese estilo tiene calibradas) → variante (si el
+    estilo tiene alguna) → tamaño, calcula, y ve el precio **más el código
+    de la cotización** para mostrarle al tatuador al reservar. Debajo, un
+    toggle "Mostrar vista previa 3D" monta `src/preview3d/Preview3D.tsx`
+    recién al abrirlo (ayuda visual, no afecta el precio).
+  - **Tatuador** (`src/pricing/TenantConfigForm.tsx`) — panel con
+    navegación por secciones (`panel-nav`, íconos SVG inline): **Mi
+    estudio** (identidad + tarifa, multiplicadores viejos plegados en
+    "Avanzado"), **Estilos & tiempos** (`QuizCalibracion.tsx` — el quiz,
+    con tarjetas agrupadas por nivel), **Cotizaciones** (`Cotizaciones.tsx`
+    — buscador por código + lista filtrable + feedback), **Cuenta** (email
+    de recuperación, cambio de password). Flujo de entrada: slug → chequea
+    contra `/options` si existe → login o alta → sesión persistida en
+    `localStorage` (`cotizador_sesion`: slug + token) — F5 no desloguea;
+    si el token venció (401 al recuperar la config), se limpia y vuelve al
+    login normal.
+  - Probado de punta a punta en navegador real con Playwright (instalado y
+    desinstalado temporalmente, mismo patrón en cada pasada grande):
+    registro/login/reset de password, calibración de un estilo con
+    variantes y segundo tamaño, cotizar y ver el código, buscar ese código
+    en el panel y dejarle feedback, sin errores de consola.
 
 ## Próximos pasos
 
-1. ~~Autenticación/cuentas por tenant~~ — resuelto: password + JWT por
-   tenant, ver "Estado actual" arriba. Pendiente real que queda de esto:
-   no hay recuperación de contraseña ni cambio de contraseña todavía (si
-   alguien la pierde, hoy no hay forma de recuperar el tenant).
-2. ~~Mock de la vista 3D~~ — resuelto (2026-09-24), ver detalle arriba.
-3. ~~Conectar el 3D al flujo real de `QuoteForm.tsx`~~ — resuelto
-   (2026-09-24): ya no es una pestaña aparte, vive dentro de la página del
-   cotizador cliente detrás de un toggle "Mostrar vista previa 3D" (se monta
-   recién al abrirlo, para no cargar Three.js/el modelo en cada visita).
-4. ~~Persistir el diseño subido~~ — resuelto (2026-09-24), **solo en el
-   navegador** (`localStorage`, ver detalle abajo). Sigue sin viajar al
-   servidor ni ser compartible entre dispositivos — decisión explícita del
-   usuario para mantener el alcance chico (no hay todavía concepto de
-   "pedido"/turno guardado en este proyecto, es puramente un cotizador).
-5. ~~Motor de precio grounded en cómo cotiza la industria realmente~~ —
-   resuelto (2026-09-25), ver "Rediseño del motor de precio" arriba.
-6. Tenant `lusitattoo` creado (2026-09-25) con un **estándar de números
-   acordado entre usuario y asistente** (no los precios reales de
-   LusiTattoo todavía — ver Vault para la distinción). Sirvió también para
-   probar de punta a punta la experiencia de autoconfiguración de un tenant
-   nuevo, que encontró y corrigió el bug de `step` de los inputs numéricos
-   (ver arriba).
-7. Reemplazar los números de `lusitattoo` por su tarifa horaria, mínimo de
-   estudio y dificultades/técnicas reales — pendiente, requiere que ella (o
-   el usuario en su nombre) los defina.
-8. Validar el v1 (motor de precio + vista 3D embebida) con LusiTattoo en
-   uso real — recién con esa señal decidir si se invierte en la capa
-   paramétrica de peso/altura, en persistencia real del lado del servidor
-   (con link compartible), o en reposar el modelo (hoy en T-pose).
+1. ~~Autenticación/cuentas por tenant~~, ~~recuperación/cambio de
+   password~~, ~~mock + conexión del 3D al flujo real~~, ~~persistir el
+   diseño subido~~, ~~motor de precio grounded en tiempo real (horas ×
+   tarifa)~~, ~~quiz de calibración por estilo~~, ~~motor conectado al
+   quiz~~, ~~cotizaciones con código~~ — todos resueltos, ver las secciones
+   correspondientes arriba.
+2. **Limpiar 3 calibraciones de prueba de `lusitattoo`**: una de
+   `lettering` quedó dañada por un `PUT` de test directo contra la API
+   durante el desarrollo, y "líneas finas"/"realismo a color" quedaron
+   calibradas como estilo cuando en el modelo vigente son técnicas, no
+   estilos — hay que borrarlas desde el panel antes de mostrárselo a
+   LusiTattoo como algo terminado.
+3. **Confirmar japonés y acuarela**: japonés hoy está fundido dentro de
+   tradicional/neotradicional en `ESTILOS_VALIDOS`; acuarela se sacó de la
+   lista de estilos del quiz porque no estaba en la lista real de
+   LusiTattoo — confirmar con ella si alguno merece volver como estilo
+   propio.
+4. **Interpolar zonas no preguntadas por nivel de dolor**: el quiz solo
+   pregunta 10 de las 28 zonas (`QUIZ_ZONAS`); queda pendiente derivar las
+   18 restantes por cercanía de dolor a las ya calibradas (`DOLOR_POR_ZONA`
+   ya existe, falta la lógica de interpolación) en vez de dejarlas sin
+   cotizar hasta que el tatuador las calibre a mano.
+5. **Reemplazar los números estándar de `lusitattoo` por sus datos
+   reales** — hoy tiene el quiz calibrado con tiempos de ejemplo, no los
+   suyos; requiere que ella (o el usuario en su nombre) responda el quiz
+   de verdad.
+6. **Validar el v1 completo con LusiTattoo en uso real** (quiz + motor
+   conectado + código de cotización + vista 3D embebida) — recién con esa
+   señal decidir si se invierte en: la capa paramétrica de peso/altura del
+   3D, reposar el modelo 3D (hoy en T-pose), persistencia del diseño 3D del
+   lado del servidor con link compartible, o usar el feedback de
+   "cotizaciones con código" para ajustar la calibración con datos reales
+   de trabajos terminados.
+7. **Limpiar las tablas huérfanas** (`ZonaDificultad`, `Tecnica`,
+   `CalidadProducto`, `Horario`) si el modelo basado en quiz termina de
+   consolidarse y nadie las necesita como fallback — hoy se dejaron
+   deliberadamente sin tocar (ver notas de SUPERADO arriba).

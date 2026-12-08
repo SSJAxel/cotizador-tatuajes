@@ -765,20 +765,29 @@ cd server
 npx vitest run
 ```
 
-## Deploy (Render, 2026-12-08)
+## Deploy (Render + Neon, 2026-12-08)
 
-`render.yaml` en la raíz es un **Blueprint** de Render: provisiona de una
-sola vez la base Postgres, el Web Service del server y el Static Site del
-client, con las env vars cruzadas entre sí (no hay que tipear nada a mano
-salvo conectar el repo).
+`render.yaml` en la raíz es un **Blueprint** de Render: provisiona el Web
+Service del server y el Static Site del client de una sola vez. La base de
+datos NO la provisiona Render — Render pide tarjeta para crear un Postgres
+propio aunque sea plan free (verificación anti-abuso), así que se usa
+**Neon** en su lugar, que en su plan free no la pide. Mismo patrón que ya
+usa booking-saas (otro proyecto del usuario).
 
-- **Qué hace el blueprint**: `DATABASE_URL` se conecta sola a la base
-  (`fromDatabase`), `JWT_SECRET` se genera random (`generateValue: true`,
-  nunca lo pone el usuario ni queda en el repo), `CLIENT_URL` y
-  `VITE_API_URL` apuntan a los nombres de servicio fijados en el YAML
-  (`cotizador-tatuajes` / `cotizador-tatuajes-api` — si esos nombres ya
-  están tomados en `*.onrender.com`, Render los va a renombrar y hay que
+- **Qué hace el blueprint solo**: `JWT_SECRET` se genera random
+  (`generateValue: true`, nunca lo tipea el usuario ni queda en el repo).
+  `CLIENT_URL` y `VITE_API_URL` apuntan a los nombres de servicio fijados en
+  el YAML (`cotizador-tatuajes` / `cotizador-tatuajes-api` — si esos nombres
+  ya están tomados en `*.onrender.com`, Render los va a renombrar y hay que
   corregir esas dos env vars a mano después del primer deploy).
+- **`DATABASE_URL` queda con `sync: false`**: Render crea la variable pero
+  no le asigna valor — hay que pegarle a mano, en el dashboard del Web
+  Service del server, el connection string de Neon. Usar el endpoint
+  **directo** (sin `-pooler` en el host): se vio en la migración de
+  booking-saas que el pooler de Neon (PgBouncer) puede no ver todavía
+  tablas recién creadas por otra conexión justo después de correr DDL —
+  y el start command de este server corre `prisma migrate deploy` (DDL) en
+  cada arranque.
 - **Start command del server** corre `prisma migrate deploy` antes de
   levantar — aplica migraciones pendientes solo (nunca `migrate dev`, que
   pide confirmación interactiva y no sirve en prod).
@@ -788,16 +797,23 @@ salvo conectar el repo).
   server. El resto del producto (cotizar, calibrar, panel, cotizaciones con
   código) no depende del mail.
 - **Pasos manuales** (lo único que no puede hacer el blueprint solo):
-  1. Pushear el repo a GitHub (con `render.yaml` incluido).
-  2. En el dashboard de Render: **New → Blueprint** → conectar el repo →
-     Render detecta `render.yaml` y muestra los 3 recursos → **Apply**.
-  3. Primer deploy tarda unos minutos (instala deps, corre `prisma
+  1. Crear un proyecto en [neon.tech](https://neon.tech) (free, sin
+     tarjeta) y copiar el connection string **directo** (no el que dice
+     "pooled connection").
+  2. Pushear el repo a GitHub (con `render.yaml` incluido).
+  3. En el dashboard de Render: **New → Blueprint** → conectar el repo →
+     Render detecta `render.yaml` y muestra los 2 recursos (server +
+     client) → **Apply**.
+  4. En el dashboard del Web Service del server (`cotizador-tatuajes-api`)
+     → Environment → pegar el connection string de Neon en `DATABASE_URL`
+     → guardar (redeploya solo).
+  5. Primer deploy tarda unos minutos (instala deps, corre `prisma
      generate`/`migrate deploy`, buildea el client). Plan **free**: el Web
      Service del server duerme tras 15 min sin tráfico y tarda ~30-50s en
      el primer request después — esperable para probar desde el celular,
      no para un cliente real (ver nota de "Stack" más arriba sobre el plan
      pago).
-  4. `npx tsx prisma/seed.ts` no corre solo en producción (no es parte del
+  6. `npx tsx prisma/seed.ts` no corre solo en producción (no es parte del
      start command, a propósito — no se quiere recrear el tenant `demo`
      en cada deploy). Si se quiere un tenant de prueba en producción,
      registrarlo a mano vía la pantalla "Tatuador" una vez deployado.

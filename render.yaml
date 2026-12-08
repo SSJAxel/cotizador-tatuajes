@@ -1,8 +1,3 @@
-databases:
-  - name: cotizador-tatuajes-db
-    plan: free
-    postgresMajorVersion: "16"
-
 services:
   - type: web
     name: cotizador-tatuajes-api
@@ -12,10 +7,12 @@ services:
     buildCommand: npm install && npx prisma generate && npm run build
     startCommand: npx prisma migrate deploy && npm start
     envVars:
+      # Sin `fromDatabase`: la DB es Neon (free, sin tarjeta), no un Postgres
+      # provisionado por Render (eso sí pide tarjeta aunque sea free). Pegar
+      # a mano en el dashboard de Render el connection string DIRECTO de
+      # Neon (sin "-pooler" en el host) — ver README, sección Deploy.
       - key: DATABASE_URL
-        fromDatabase:
-          name: cotizador-tatuajes-db
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL

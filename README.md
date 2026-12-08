@@ -767,56 +767,55 @@ npx vitest run
 
 ## Deploy (Render + Neon, 2026-12-08)
 
-`render.yaml` en la raíz es un **Blueprint** de Render: provisiona el Web
-Service del server y el Static Site del client de una sola vez. La base de
-datos NO la provisiona Render — Render pide tarjeta para crear un Postgres
-propio aunque sea plan free (verificación anti-abuso), así que se usa
-**Neon** en su lugar, que en su plan free no la pide. Mismo patrón que ya
-usa booking-saas (otro proyecto del usuario).
+Deployado para poder probarlo desde el celular/tablet sin estar en la PC:
 
-- **Qué hace el blueprint solo**: `JWT_SECRET` se genera random
-  (`generateValue: true`, nunca lo tipea el usuario ni queda en el repo).
-  `CLIENT_URL` y `VITE_API_URL` apuntan a los nombres de servicio fijados en
-  el YAML (`cotizador-tatuajes` / `cotizador-tatuajes-api` — si esos nombres
-  ya están tomados en `*.onrender.com`, Render los va a renombrar y hay que
-  corregir esas dos env vars a mano después del primer deploy).
-- **`DATABASE_URL` queda con `sync: false`**: Render crea la variable pero
-  no le asigna valor — hay que pegarle a mano, en el dashboard del Web
-  Service del server, el connection string de Neon. Usar el endpoint
-  **directo** (sin `-pooler` en el host): se vio en la migración de
-  booking-saas que el pooler de Neon (PgBouncer) puede no ver todavía
-  tablas recién creadas por otra conexión justo después de correr DDL —
-  y el start command de este server corre `prisma migrate deploy` (DDL) en
-  cada arranque.
-- **Start command del server** corre `prisma migrate deploy` antes de
-  levantar — aplica migraciones pendientes solo (nunca `migrate dev`, que
-  pide confirmación interactiva y no sirve en prod).
+- **Server/API**: `https://cotizador-tatuajes.onrender.com` (Render Web
+  Service, plan free).
+- **Client (sitio público)**: `https://cotizador-tatuajes-1.onrender.com`
+  (Render Static Site, plan free — el nombre quedó con sufijo `-1` porque
+  el servicio del server se creó primero y se llevó el nombre "limpio").
+- **DB**: Neon, proyecto `capicotizador`, branch `production`.
+
+**`render.yaml` existe en el repo pero NO es el mecanismo real de deploy
+usado** — queda como documentación de los build/start commands correctos.
+Se descartó el flujo de Blueprint (`New → Blueprint`) porque **Render pide
+tarjeta de crédito apenas se usa esa feature**, aunque el blueprint no
+declare ninguna base de datos propia de Render — no es un recurso en
+particular el que la pide, es el Blueprint en sí. Crear los dos servicios
+**uno por uno** (`New → Web Service` / `New → Static Site`) no pidió
+tarjeta. Tampoco se usó el Postgres propio de Render para la DB por el
+mismo motivo (ese sí la pide siempre, hasta creándolo suelto) — se usó
+**Neon** en su lugar (free, sin tarjeta), mismo proveedor que ya usa
+booking-saas (otro proyecto del usuario).
+
+- **`DATABASE_URL`** (env var manual en el Web Service del server): el
+  connection string **directo** de Neon (sin `-pooler` en el host). Se vio
+  en la migración de booking-saas que el pooler de Neon (PgBouncer) puede
+  no ver todavía tablas recién creadas por otra conexión justo después de
+  correr DDL — y el start command de este server corre `prisma migrate
+  deploy` (DDL) en cada arranque.
+- **`JWT_SECRET`**: generado a mano (random, 32 bytes hex) al crear el
+  servicio — no hay `generateValue` automático sin blueprint.
+- **`CLIENT_URL`** (en el server) y **`VITE_API_URL`** (en el client) son
+  env vars manuales que apuntan a las URLs reales de arriba. `VITE_API_URL`
+  lo "hornea" Vite en el build — si se cambia, hay que volver a deployar el
+  client, no alcanza con solo cambiar la env var.
+- **Start command del server**: `npx prisma migrate deploy && npm start`
+  (aplica migraciones pendientes solo — nunca `migrate dev`, que pide
+  confirmación interactiva y no sirve en prod).
 - **SMTP sin configurar a propósito**: "olvidé mi contraseña" no va a
-  mandar mail hasta que se agreguen `SMTP_HOST`/`SMTP_PORT` reales (un
-  proveedor de mail transaccional) en el dashboard del Web Service del
-  server. El resto del producto (cotizar, calibrar, panel, cotizaciones con
-  código) no depende del mail.
-- **Pasos manuales** (lo único que no puede hacer el blueprint solo):
-  1. Crear un proyecto en [neon.tech](https://neon.tech) (free, sin
-     tarjeta) y copiar el connection string **directo** (no el que dice
-     "pooled connection").
-  2. Pushear el repo a GitHub (con `render.yaml` incluido).
-  3. En el dashboard de Render: **New → Blueprint** → conectar el repo →
-     Render detecta `render.yaml` y muestra los 2 recursos (server +
-     client) → **Apply**.
-  4. En el dashboard del Web Service del server (`cotizador-tatuajes-api`)
-     → Environment → pegar el connection string de Neon en `DATABASE_URL`
-     → guardar (redeploya solo).
-  5. Primer deploy tarda unos minutos (instala deps, corre `prisma
-     generate`/`migrate deploy`, buildea el client). Plan **free**: el Web
-     Service del server duerme tras 15 min sin tráfico y tarda ~30-50s en
-     el primer request después — esperable para probar desde el celular,
-     no para un cliente real (ver nota de "Stack" más arriba sobre el plan
-     pago).
-  6. `npx tsx prisma/seed.ts` no corre solo en producción (no es parte del
-     start command, a propósito — no se quiere recrear el tenant `demo`
-     en cada deploy). Si se quiere un tenant de prueba en producción,
-     registrarlo a mano vía la pantalla "Tatuador" una vez deployado.
+  mandar mail hasta que se agreguen `SMTP_HOST`/`SMTP_PORT` reales. El
+  resto del producto no depende del mail.
+- **El seed y la calibración de `demo` se corrieron a mano una sola vez**
+  después del primer deploy (no corren solos en cada deploy, a propósito):
+  `npx tsx prisma/seed.ts` apuntando `DATABASE_URL` a Neon crea el tenant
+  (password `demo1234`, igual que en dev), y después se calibraron 2
+  estilos (`lettering`, `realismo`) vía API directa contra el server
+  deployado para que el formulario público tuviera algo real para cotizar.
+- Plan **free** en ambos lados: el server duerme a los 15 min sin tráfico
+  (cold start ~30-50s al despertar) y Neon free tiene límite de cómputo
+  mensual — esperable para esta prueba, no para mostrarlo a un cliente real
+  (ver nota de "Stack" más arriba sobre el plan pago de Render).
 
 ## Estado actual
 

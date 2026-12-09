@@ -123,9 +123,12 @@ export const PLANTILLA_ESTANDAR: TenantPricingConfig = {
     { zona: "rodilla", multiplicador: 1.5 },
     { zona: "esternon", multiplicador: 1.55 },
   ],
-  // 18 técnicas (2026-09-25) en vez de 4 genéricas. "lineas_finas",
-  // "blackwork", "acuarela" y "realismo" se mantienen en sus valores
-  // originales a propósito: son el ancla histórica de calculate.test.ts.
+  // 18 técnicas (2026-09-25), legacy: desde el motor conectado al quiz
+  // (2026-12-03) este bloque ya no participa del cálculo de precio, solo
+  // queda como semilla del editor "Avanzado". "acuarela" y "japones" se
+  // sacaron (2026-12-09): no estaban en la lista real de LusiTattoo y ya
+  // viven como estilos propios distintos en quizData.ts (tradicional/
+  // neotradicional cubren el look japonés; acuarela no se trae de vuelta).
   tecnicas: [
     { nombre: "lineas_finas", multiplicadorHoras: 1.0 },
     { nombre: "lettering", multiplicadorHoras: 0.85 },
@@ -138,9 +141,7 @@ export const PLANTILLA_ESTANDAR: TenantPricingConfig = {
     { nombre: "blackout", multiplicadorHoras: 1.3 },
     { nombre: "neotradicional", multiplicadorHoras: 1.35 },
     { nombre: "trash_polka", multiplicadorHoras: 1.35 },
-    { nombre: "acuarela", multiplicadorHoras: 1.4 },
     { nombre: "geometrico", multiplicadorHoras: 1.45 },
-    { nombre: "japones", multiplicadorHoras: 1.5 },
     { nombre: "realismo", multiplicadorHoras: 1.6 },
     { nombre: "aguja_unica", multiplicadorHoras: 1.7 },
     { nombre: "puntillismo", multiplicadorHoras: 1.75 },

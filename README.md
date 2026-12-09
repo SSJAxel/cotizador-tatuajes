@@ -675,6 +675,60 @@ reservas).
   mover sliders → reload de la página → todo se restaura igual (zona,
   posición, rotación, tamaño) → "Quitar diseño" → reload → no queda nada.
 
+**Nota:** lo de arriba describe el mock v1 de 2026-09-24. Entre el
+2026-10-08 y el 2026-10-22 el 3D avanzó bastante más sin que esta sección
+se actualizara (ver `git log -- client/src/preview3d` para el detalle real):
+cuerpo separado por género (`masculino`/`femenino`, GLB con shape keys de
+FORMA — hombros, panza, busto, glúteos), control de cámara "plato
+giratorio" con enfoque por zona (28 zonas, con lado izq/der en las
+bilaterales), recorte a lazo del diseño, controles de transparencia/
+nitidez/contraste del decal, y un render premium tipo maniquí de yeso
+(estudio de luces, sombra de contacto, tone mapping ACES) que reemplazó el
+fondo oscuro original.
+
+### Partes del cuerpo rotables en vez de poses (2026-12-09)
+
+Se había dejado la arquitectura lista para exportar POSES de cuerpo
+completo como shape keys (`pose_<id>`), pero nunca se llegó a exportar
+ninguna — el selector de pose en la UI quedaba mostrando "Todavía no hay
+poses para este género". Al retomarlo, el usuario cortó la idea: **el
+objetivo real no es posar el cuerpo de forma realista, es poder ver una
+zona tatuada puntual desde distintos ángulos — para eso sirve la prueba de
+estencil.** Posar el cuerpo entero no resuelve eso.
+
+Se reemplazó por rotación independiente de brazos y piernas (torso + cuello
++ cabeza quedan fijos como referencia). Implementado puramente en
+JavaScript sobre la malla ya existente — **sin tocar Blender ni exportar
+nada nuevo**:
+
+- `client/src/preview3d/partesCuerpo.ts`: para cada parte (`brazo_izq`,
+  `brazo_der`, `pierna_izq`, `pierna_der`) precalcula, una sola vez al
+  cargar el modelo, un **peso por vértice** (0..1, con una banda de
+  transición ancha para que la rotación se desvanezca suave hacia el torso
+  en vez de cortar en una costura dura) y un **pivote + eje** de rotación.
+- El pivote/eje usan los puntos anatómicos YA validados de `POSICION_ZONA`
+  (hombro→mano para brazos, cadera→pie para piernas) en vez de derivarlos
+  de un centroide ponderado de los propios vértices — el primer intento
+  (centroide) daba un eje mal alineado con el hueso real y **desgarraba la
+  malla visiblemente** en el hombro a ángulos grandes; con los puntos
+  anatómicos no hay desgarro verificado hasta ±60° por separado.
+- La rotación es una torsión de Rodrigues alrededor del eje largo de la
+  parte (`rotarAlrededorDeEje` en el mismo archivo), aplicada en
+  `useHumanoidModel.ts` DESPUÉS de los morphs de forma, en el mismo paso
+  donde ya se aplanaba la geometría — reusa el mismo batching por
+  `requestAnimationFrame` que los sliders de forma.
+- Rango de los sliders: **-45° a 45°** por parte. Se probó hasta ±60° por
+  separado sin problema, pero combinar las 4 partes en direcciones opuestas
+  al mismo tiempo (ambas piernas abriéndose/cruzándose a la vez) sí puede
+  pellizcar la malla cerca de la ingle — caso de uso irreal (se rota UNA
+  parte por vez para ver SU tatuaje), se acotó el rango para no exponerlo.
+- No se persiste en `localStorage` todavía (a diferencia de la posición del
+  decal) — es un control de "mientras lo estás mirando", no parte del
+  diseño guardado.
+- Verificado en navegador real con Playwright (instalado/desinstalado
+  temporal, mismo patrón de siempre) en ambos géneros, sin errores de
+  consola ni desgarros visibles en el rango final.
+
 ## Investigación de competencia
 
 - **Cotizadores de precio genéricos ya existen**: Tattoo Studio Pro,
@@ -890,17 +944,17 @@ mocks), probado en navegador real (Playwright) y contra la DB real vía API.
    tarifa)~~, ~~quiz de calibración por estilo~~, ~~motor conectado al
    quiz~~, ~~cotizaciones con código~~ — todos resueltos, ver las secciones
    correspondientes arriba.
-2. **Limpiar 3 calibraciones de prueba de `lusitattoo`**: una de
-   `lettering` quedó dañada por un `PUT` de test directo contra la API
-   durante el desarrollo, y "líneas finas"/"realismo a color" quedaron
-   calibradas como estilo cuando en el modelo vigente son técnicas, no
-   estilos — hay que borrarlas desde el panel antes de mostrárselo a
-   LusiTattoo como algo terminado.
-3. **Confirmar japonés y acuarela**: japonés hoy está fundido dentro de
-   tradicional/neotradicional en `ESTILOS_VALIDOS`; acuarela se sacó de la
-   lista de estilos del quiz porque no estaba en la lista real de
-   LusiTattoo — confirmar con ella si alguno merece volver como estilo
-   propio.
+2. ~~Limpiar 3 calibraciones de prueba de `lusitattoo`~~ — resuelto solo:
+   el tenant `lusitattoo` no sobrevivió al crash de Docker Desktop del
+   2026-12-02 (se perdió el volumen entero de Postgres local) y nunca se
+   recreó, ni local ni en producción (confirmado 404 en
+   `/tenants/lusitattoo/options`). No queda nada que borrar.
+3. ~~Confirmar japonés y acuarela~~ — resuelto (2026-12-09): ninguno de
+   los dos vuelve como estilo propio. Japonés sigue fundido dentro de
+   tradicional/neotradicional; acuarela queda afuera. Se sacaron también
+   del template legacy `PLANTILLA_ESTANDAR`/`EJEMPLO_CONFIG`/`seed.ts`
+   (no afectaban el precio real desde el motor conectado al quiz, pero
+   quedaban como ruido en la semilla de técnicas).
 4. **Interpolar zonas no preguntadas por nivel de dolor**: el quiz solo
    pregunta 10 de las 28 zonas (`QUIZ_ZONAS`); queda pendiente derivar las
    18 restantes por cercanía de dolor a las ya calibradas (`DOLOR_POR_ZONA`

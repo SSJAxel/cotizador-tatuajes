@@ -3,6 +3,7 @@ import type { AuthResponse, TenantPricingConfig } from "./types";
 import { PLANTILLA_ESTANDAR } from "./fixtures";
 import { QuizCalibracion } from "./QuizCalibracion";
 import { Cotizaciones } from "./Cotizaciones";
+import { ManualAyuda } from "./ManualAyuda";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 const PASSWORD_MIN_LARGO = 8;
@@ -61,7 +62,7 @@ function actualizarEnLista<T>(lista: T[], index: number, cambios: Partial<T>): T
 }
 
 type Modo = "elegir_slug" | "registro" | "login" | "olvido" | "editar";
-type Seccion = "estudio" | "estilos" | "cotizaciones" | "cuenta";
+type Seccion = "estudio" | "estilos" | "cotizaciones" | "cuenta" | "ayuda";
 
 /** Íconos SVG inline (sin emoji) — stroke en currentColor para heredar el color del contexto. */
 function Icono({ nombre }: { nombre: Seccion }) {
@@ -101,6 +102,15 @@ function Icono({ nombre }: { nombre: Seccion }) {
       </svg>
     );
   }
+  if (nombre === "ayuda") {
+    return (
+      <svg {...comun} aria-hidden="true">
+        <path d="M4 5a2 2 0 0 1 2-2h7v18H6a2 2 0 0 1-2-2z" />
+        <path d="M20 5a2 2 0 0 0-2-2h-7v18h7a2 2 0 0 0 2-2z" />
+        <path d="M13 3v18" />
+      </svg>
+    );
+  }
   return (
     <svg {...comun} aria-hidden="true">
       <circle cx="12" cy="8" r="4" />
@@ -114,6 +124,7 @@ const SECCIONES: { id: Seccion; label: string }[] = [
   { id: "estilos", label: "Estilos & tiempos" },
   { id: "cotizaciones", label: "Cotizaciones" },
   { id: "cuenta", label: "Cuenta" },
+  { id: "ayuda", label: "Manual" },
 ];
 
 export function TenantConfigForm() {
@@ -836,6 +847,9 @@ export function TenantConfigForm() {
               {mensajeCuenta && <p className="mensaje">{mensajeCuenta}</p>}
             </div>
           )}
+
+          {/* ---------- MANUAL ---------- */}
+          {seccion === "ayuda" && <ManualAyuda />}
         </div>
       )}
     </div>

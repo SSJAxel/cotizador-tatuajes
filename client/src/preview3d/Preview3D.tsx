@@ -20,7 +20,7 @@ import {
 } from "./types";
 import type { Foco, ZonaCuerpo } from "./types";
 import { RecorteImagen } from "./RecorteImagen";
-import { GENEROS, SLIDERS, type Genero, type SliderMorph } from "./poses";
+import { GENEROS, PARTES_CUERPO, SLIDERS, type Genero, type ParteCuerpo, type SliderMorph } from "./poses";
 import { ETIQUETAS } from "../pricing/fixtures";
 import {
   aplicarContraste,
@@ -307,15 +307,19 @@ type Preview3DProps = {
 export function Preview3D({ tenantSlug = "default" }: Preview3DProps) {
   const [genero, setGenero] = useState<Genero>("masculino");
   const modelo = useHumanoidModel(genero);
-  const slidersDelGenero = SLIDERS[genero];
-  const slidersForma = slidersDelGenero.filter((s) => s.grupo === "forma");
-  const slidersPose = slidersDelGenero.filter((s) => s.grupo === "pose");
+  const slidersForma = SLIDERS[genero];
   // Valor MOSTRADO de cada slider de forma (0..100, o -100..100 si es
   // bidireccional) — vive acá porque el slider necesita un valor controlado
   // aunque la influencia real (0..1 por morph) se guarda dentro del hook.
   const [valoresForma, setValoresForma] = useState<Record<string, number>>({});
-  // null = "Relajada" (todos los morphs de pose en 0, no hay ninguno activo).
-  const [poseActiva, setPoseActiva] = useState<string | null>(null);
+  // Grados mostrados por cada parte rotable (-60..60), espejo del ángulo en
+  // radianes que vive en el hook (modelo.rotacionesPartes).
+  const [valoresPartes, setValoresPartes] = useState<Record<ParteCuerpo, number>>({
+    brazo_izq: 0,
+    brazo_der: 0,
+    pierna_izq: 0,
+    pierna_der: 0,
+  });
   // Diseño leído de localStorage al montar, pendiente de aplicar sus morphs
   // en cuanto el modelo (async) esté listo — ver el efecto más abajo.
   const [guardadoPendiente, setGuardadoPendiente] = useState<DisenioGuardado | null>(null);
@@ -405,15 +409,8 @@ export function Preview3D({ tenantSlug = "default" }: Preview3DProps) {
       }
     }
     setValoresForma(valoresUI);
-    const poseGuardada = slidersPose.find(
-      (s) => s.tipo === "unico" && (guardadoPendiente.morphs[s.nombre] ?? 0) > 0,
-    );
-    if (poseGuardada && poseGuardada.tipo === "unico") {
-      modelo.setMorph(poseGuardada.nombre, 1);
-      setPoseActiva(poseGuardada.nombre);
-    }
     setGuardadoPendiente(null);
-    // slidersForma/slidersPose dependen solo de `genero`, ya cubierto.
+    // slidersForma depende solo de `genero`, ya cubierto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guardadoPendiente, modelo]);
 
@@ -466,7 +463,7 @@ export function Preview3D({ tenantSlug = "default" }: Preview3DProps) {
     if (nuevo === genero) return;
     setGenero(nuevo);
     setValoresForma({});
-    setPoseActiva(null);
+    setValoresPartes({ brazo_izq: 0, brazo_der: 0, pierna_izq: 0, pierna_der: 0 });
   }
 
   function claveSlider(slider: SliderMorph): string {
@@ -487,14 +484,9 @@ export function Preview3D({ tenantSlug = "default" }: Preview3DProps) {
     }
   }
 
-  function handlePose(nombrePose: string | null) {
-    if (!modelo) return;
-    for (const slider of slidersPose) {
-      if (slider.tipo === "unico") {
-        modelo.setMorph(slider.nombre, slider.nombre === nombrePose ? 1 : 0);
-      }
-    }
-    setPoseActiva(nombrePose);
+  function handleSliderParte(parte: ParteCuerpo, grados: number) {
+    setValoresPartes((prev) => ({ ...prev, [parte]: grados }));
+    modelo?.setParteRotacion(parte, (grados * Math.PI) / 180);
   }
 
   const handlePlace = useCallback((zona: ZonaCuerpo, localPos: THREE.Vector3) => {
@@ -561,28 +553,26 @@ export function Preview3D({ tenantSlug = "default" }: Preview3DProps) {
           })}
         </fieldset>
 
-        <label className="preview3d__campo">
-          Pose
-          {slidersPose.length > 0 ? (
-            <select
-              value={poseActiva ?? ""}
-              onChange={(e) => handlePose(e.target.value || null)}
-            >
-              <option value="">Relajada</option>
-              {slidersPose.map((p) =>
-                p.tipo === "unico" ? (
-                  <option key={p.nombre} value={p.nombre}>
-                    {p.label}
-                  </option>
-                ) : null,
-              )}
-            </select>
-          ) : (
-            <select disabled>
-              <option>Todavía no hay poses para este género</option>
-            </select>
-          )}
-        </label>
+        <fieldset className="preview3d__campo">
+          <legend>Partes del cuerpo</legend>
+          {PARTES_CUERPO.map(({ id, label }) => (
+            <label className="preview3d__campo" key={id}>
+              {label}
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                value={valoresPartes[id]}
+                disabled={!modelo}
+                onChange={(e) => handleSliderParte(id, Number(e.target.value))}
+              />
+            </label>
+          ))}
+        </fieldset>
+        <p className="preview3d__ayuda">
+          Girá un brazo o una pierna para ver el tatuaje desde otro ángulo —
+          útil para la prueba de estencil. El torso queda fijo como referencia.
+        </p>
 
         <p className="preview3d__ayuda">
           Elegí qué hace el arrastre, y usá la rueda para acercar. Es una vista

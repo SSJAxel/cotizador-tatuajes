@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { rutaModeloGLB, type Genero } from "./poses";
+import { rutaModeloGLB, type Genero, type ParteCuerpo } from "./poses";
+import { calcularPartes, rotarAlrededorDeEje, type DatosParte } from "./partesCuerpo";
 
 const ALTURA_DESEADA = 1.75;
+
+const ROTACIONES_INICIALES: Record<ParteCuerpo, number> = {
+  brazo_izq: 0,
+  brazo_der: 0,
+  pierna_izq: 0,
+  pierna_der: 0,
+};
 
 export type HumanoidModel = {
   skinMesh: THREE.Mesh;
@@ -11,12 +19,15 @@ export type HumanoidModel = {
   bbox: THREE.Box3;
   escala: number;
   offset: [number, number, number];
-  /** Nombres de morph target disponibles en el GLB (forma + pose). */
+  /** Nombres de morph target disponibles en el GLB (forma). */
   morphNames: string[];
   /** Influencia actual (0..1) de cada morph, por nombre. */
   influencias: Record<string, number>;
   setMorph: (nombre: string, valor: number) => void;
-  /** Se incrementa en cada rebake de geometría (carga + cada setMorph). */
+  /** Rotación actual (radianes) de cada parte rotable. */
+  rotacionesPartes: Record<ParteCuerpo, number>;
+  setParteRotacion: (parte: ParteCuerpo, radianes: number) => void;
+  /** Se incrementa en cada rebake de geometría (carga + cada edición). */
   geometriaVersion: number;
 };
 
@@ -28,6 +39,7 @@ type EstadoModelo = {
   offset: [number, number, number];
   morphNames: string[];
   influencias: Record<string, number>;
+  rotacionesPartes: Record<ParteCuerpo, number>;
   geometriaVersion: number;
 };
 
@@ -42,6 +54,7 @@ type DatosBase = {
   indexBase: Uint16Array | Uint32Array | null;
   deltasPorMorph: Record<string, Float32Array>;
   escala: number;
+  partes: Record<ParteCuerpo, DatosParte>;
 };
 
 function recolectarMallas(raiz: THREE.Object3D): THREE.Mesh[] {
@@ -107,6 +120,7 @@ function aplicarMaterialManiqui(skinMesh: THREE.Mesh, eyeMesh: THREE.Mesh | null
 function recomputarGeometria(
   datos: DatosBase,
   influencias: Record<string, number>,
+  rotacionesPartes: Record<ParteCuerpo, number>,
 ): { bbox: THREE.Box3; offset: [number, number, number] } {
   const posicion = datos.posicionBase.slice();
   for (const nombre in influencias) {
@@ -116,6 +130,28 @@ function recomputarGeometria(
     if (!delta) continue;
     for (let i = 0; i < posicion.length; i++) {
       posicion[i] += delta[i] * valor;
+    }
+  }
+
+  // Torsión por parte (brazo/pierna × izq/der): gira cada vértice alrededor
+  // del eje largo de SU parte, pivoteando en la articulación — el ángulo se
+  // escala por el peso del vértice así se desvanece suave hacia el torso en
+  // vez de cortar la malla en una costura dura. Ver partesCuerpo.ts.
+  for (const parteId in rotacionesPartes) {
+    const angulo = rotacionesPartes[parteId as ParteCuerpo];
+    if (!angulo) continue;
+    const { pesos, pivote, eje } = datos.partes[parteId as ParteCuerpo];
+    for (let i = 0; i < pesos.length; i++) {
+      const peso = pesos[i];
+      if (peso <= 0.0001) continue;
+      const i3 = i * 3;
+      const vx = posicion[i3] - pivote.x;
+      const vy = posicion[i3 + 1] - pivote.y;
+      const vz = posicion[i3 + 2] - pivote.z;
+      const [rx, ry, rz] = rotarAlrededorDeEje(vx, vy, vz, eje, angulo * peso);
+      posicion[i3] = pivote.x + rx;
+      posicion[i3 + 1] = pivote.y + ry;
+      posicion[i3 + 2] = pivote.z + rz;
     }
   }
 
@@ -152,10 +188,11 @@ function recomputarGeometria(
 }
 
 /**
- * Carga el GLB de `genero` (ver poses.ts) y expone sliders de forma/pose vía
- * `setMorph`. A diferencia de antes, el modelo ya no se recarga por pose —
- * una sola carga de red por género, y los cambios de slider son puramente
- * locales (CPU, sin volver a pedir nada al servidor).
+ * Carga el GLB de `genero` (ver poses.ts) y expone sliders de forma vía
+ * `setMorph`, y rotación independiente de brazos/piernas vía
+ * `setParteRotacion` (ver partesCuerpo.ts). Una sola carga de red por
+ * género — los cambios de slider son puramente locales (CPU, sin volver a
+ * pedir nada al servidor).
  */
 export function useHumanoidModel(genero: Genero) {
   const datosRef = useRef<DatosBase | null>(null);
@@ -168,12 +205,14 @@ export function useHumanoidModel(genero: Genero) {
   // frame: el valor más reciente gana, y el recálculo pesado corre como
   // máximo una vez por frame en vez de una vez por evento.
   const influenciasPendientesRef = useRef<Record<string, number>>({});
+  const rotacionesPendientesRef = useRef<Record<ParteCuerpo, number>>({ ...ROTACIONES_INICIALES });
   const rafIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelado = false;
     datosRef.current = null;
     influenciasPendientesRef.current = {};
+    rotacionesPendientesRef.current = { ...ROTACIONES_INICIALES };
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
@@ -228,10 +267,20 @@ export function useHumanoidModel(genero: Genero) {
 
         aplicarMaterialManiqui(skinMesh, eyeMesh);
 
-        const datos: DatosBase = { skinMesh, posicionBase, uvBase, indexBase, deltasPorMorph, escala };
+        const partes = calcularPartes(posicionBase, bboxNeutral);
+
+        const datos: DatosBase = {
+          skinMesh,
+          posicionBase,
+          uvBase,
+          indexBase,
+          deltasPorMorph,
+          escala,
+          partes,
+        };
         datosRef.current = datos;
 
-        const { bbox, offset } = recomputarGeometria(datos, {});
+        const { bbox, offset } = recomputarGeometria(datos, {}, ROTACIONES_INICIALES);
         setEstado({
           skinMesh,
           eyeMesh,
@@ -240,6 +289,7 @@ export function useHumanoidModel(genero: Genero) {
           offset,
           morphNames,
           influencias: {},
+          rotacionesPartes: { ...ROTACIONES_INICIALES },
           geometriaVersion: 0,
         });
       },
@@ -252,23 +302,48 @@ export function useHumanoidModel(genero: Genero) {
     };
   }, [genero]);
 
-  const setMorph = useCallback((nombre: string, valor: number) => {
-    influenciasPendientesRef.current = { ...influenciasPendientesRef.current, [nombre]: valor };
-    if (rafIdRef.current !== null) return; // ya hay un recálculo agendado para este frame
+  /** Agenda un único recálculo por frame, tome el cambio que lo haya disparado. */
+  const agendarRecalculo = useCallback(() => {
+    if (rafIdRef.current !== null) return;
     rafIdRef.current = requestAnimationFrame(() => {
       rafIdRef.current = null;
       const datos = datosRef.current;
       if (!datos) return;
       const influencias = influenciasPendientesRef.current;
-      const { bbox, offset } = recomputarGeometria(datos, influencias);
-      setEstado((prev) =>
-        prev && { ...prev, bbox, offset, influencias, geometriaVersion: prev.geometriaVersion + 1 },
+      const rotacionesPartes = rotacionesPendientesRef.current;
+      const { bbox, offset } = recomputarGeometria(datos, influencias, rotacionesPartes);
+      setEstado(
+        (prev) =>
+          prev && {
+            ...prev,
+            bbox,
+            offset,
+            influencias,
+            rotacionesPartes,
+            geometriaVersion: prev.geometriaVersion + 1,
+          },
       );
     });
   }, []);
 
+  const setMorph = useCallback(
+    (nombre: string, valor: number) => {
+      influenciasPendientesRef.current = { ...influenciasPendientesRef.current, [nombre]: valor };
+      agendarRecalculo();
+    },
+    [agendarRecalculo],
+  );
+
+  const setParteRotacion = useCallback(
+    (parte: ParteCuerpo, radianes: number) => {
+      rotacionesPendientesRef.current = { ...rotacionesPendientesRef.current, [parte]: radianes };
+      agendarRecalculo();
+    },
+    [agendarRecalculo],
+  );
+
   return useMemo<HumanoidModel | null>(() => {
     if (!estado) return null;
-    return { ...estado, setMorph };
-  }, [estado, setMorph]);
+    return { ...estado, setMorph, setParteRotacion };
+  }, [estado, setMorph, setParteRotacion]);
 }

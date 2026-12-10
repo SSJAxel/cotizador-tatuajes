@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { AuthResponse, TenantPricingConfig } from "./types";
-import { PLANTILLA_ESTANDAR } from "./fixtures";
 import { QuizCalibracion } from "./QuizCalibracion";
 import { Cotizaciones } from "./Cotizaciones";
 import { ManualAyuda } from "./ManualAyuda";
@@ -49,17 +48,10 @@ const CONFIG_VACIA: TenantPricingConfig = {
   tarifaHoraria: 0,
   minimoEstudio: 0,
   fijoPreparacion: 0,
-  cmPorHora: 1,
-  dificultadPorZona: [{ zona: "", multiplicador: 1 }],
-  tecnicas: [{ nombre: "", multiplicadorHoras: 1 }],
 };
 
 /** Monedas soportadas por ahora. */
 const MONEDAS = ["ARS", "USD"] as const;
-
-function actualizarEnLista<T>(lista: T[], index: number, cambios: Partial<T>): T[] {
-  return lista.map((item, i) => (i === index ? { ...item, ...cambios } : item));
-}
 
 type Modo = "elegir_slug" | "registro" | "login" | "olvido" | "editar";
 type Seccion = "estudio" | "estilos" | "cotizaciones" | "cuenta" | "ayuda";
@@ -596,168 +588,6 @@ export function TenantConfigForm() {
                   </label>
                 </div>
               </section>
-
-              <details className="avanzado">
-                <summary>
-                  Avanzado — multiplicadores por zona y técnica
-                  <span className="avanzado__nota">
-                    Opcional. El quiz de estilos los va a reemplazar; por ahora alimentan el motor viejo.
-                  </span>
-                </summary>
-
-                <div className="avanzado__body">
-                  <p className="disclaimer">
-                    ¿Recién empezás? Cargá un punto de partida con 28 zonas, técnicas y niveles ya
-                    con valores de referencia — después ajustá a tu realidad.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn-secundario"
-                    onClick={() =>
-                      setConfig({
-                        ...PLANTILLA_ESTANDAR,
-                        nombre: config.nombre,
-                        moneda: config.moneda,
-                      })
-                    }
-                  >
-                    Cargar plantilla estándar
-                  </button>
-
-                  <label className="campo-suelto">
-                    Cm por hora (velocidad base)
-                    <input
-                      type="number"
-                      min={0.1}
-                      step="any"
-                      value={config.cmPorHora}
-                      onChange={(e) => setConfig({ ...config, cmPorHora: Number(e.target.value) })}
-                    />
-                  </label>
-
-                  <fieldset>
-                    <legend>Dificultad por zona del cuerpo</legend>
-                    {config.dificultadPorZona.map((z, i) => (
-                      <div className="fila-lista" key={i}>
-                        <input
-                          placeholder="zona (ej. brazo)"
-                          value={z.zona}
-                          onChange={(e) =>
-                            setConfig({
-                              ...config,
-                              dificultadPorZona: actualizarEnLista(config.dificultadPorZona, i, {
-                                zona: e.target.value,
-                              }),
-                            })
-                          }
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          placeholder="multiplicador (ej. 1.0)"
-                          value={z.multiplicador}
-                          onChange={(e) =>
-                            setConfig({
-                              ...config,
-                              dificultadPorZona: actualizarEnLista(config.dificultadPorZona, i, {
-                                multiplicador: Number(e.target.value),
-                              }),
-                            })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn-quitar"
-                          onClick={() =>
-                            setConfig({
-                              ...config,
-                              dificultadPorZona: config.dificultadPorZona.filter((_, j) => j !== i),
-                            })
-                          }
-                        >
-                          Quitar
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      className="btn-secundario"
-                      onClick={() =>
-                        setConfig({
-                          ...config,
-                          dificultadPorZona: [
-                            ...config.dificultadPorZona,
-                            { zona: "", multiplicador: 1 },
-                          ],
-                        })
-                      }
-                    >
-                      + Agregar zona
-                    </button>
-                  </fieldset>
-
-                  <fieldset>
-                    <legend>Técnicas</legend>
-                    {config.tecnicas.map((t, i) => (
-                      <div className="fila-lista" key={i}>
-                        <input
-                          placeholder="nombre (ej. realismo)"
-                          value={t.nombre}
-                          onChange={(e) =>
-                            setConfig({
-                              ...config,
-                              tecnicas: actualizarEnLista(config.tecnicas, i, {
-                                nombre: e.target.value,
-                              }),
-                            })
-                          }
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          placeholder="multiplicador de horas (ej. 1.0)"
-                          value={t.multiplicadorHoras}
-                          onChange={(e) =>
-                            setConfig({
-                              ...config,
-                              tecnicas: actualizarEnLista(config.tecnicas, i, {
-                                multiplicadorHoras: Number(e.target.value),
-                              }),
-                            })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn-quitar"
-                          onClick={() =>
-                            setConfig({
-                              ...config,
-                              tecnicas: config.tecnicas.filter((_, j) => j !== i),
-                            })
-                          }
-                        >
-                          Quitar
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      className="btn-secundario"
-                      onClick={() =>
-                        setConfig({
-                          ...config,
-                          tecnicas: [...config.tecnicas, { nombre: "", multiplicadorHoras: 1 }],
-                        })
-                      }
-                    >
-                      + Agregar técnica
-                    </button>
-                  </fieldset>
-
-                </div>
-              </details>
 
               <div className="panel-guardar">
                 <button type="submit" disabled={cargando}>

@@ -15,9 +15,6 @@ export interface TenantPricingConfig {
   minimoEstudio: number;
   /** Costo fijo de arranque (preparación del estudio + colocación del stencil). */
   fijoPreparacion: number;
-  cmPorHora: number;
-  dificultadPorZona: { zona: string; multiplicador: number }[];
-  tecnicas: { nombre: string; multiplicadorHoras: number }[];
 }
 
 /**

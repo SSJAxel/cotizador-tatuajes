@@ -10,14 +10,7 @@ import { validarConfigTenant } from "./validateConfig.js";
  * cargarOpcionesPublicas.
  */
 export async function cargarConfigTenant(slug: string): Promise<TenantPricingConfig | null> {
-  const tenant = await prisma.tenant.findUnique({
-    where: { slug },
-    include: {
-      zonas: true,
-      tecnicas: true,
-    },
-  });
-
+  const tenant = await prisma.tenant.findUnique({ where: { slug } });
   if (!tenant) return null;
 
   return {
@@ -26,12 +19,6 @@ export async function cargarConfigTenant(slug: string): Promise<TenantPricingCon
     tarifaHoraria: tenant.tarifaHoraria,
     minimoEstudio: tenant.minimoEstudio,
     fijoPreparacion: tenant.fijoPreparacion,
-    cmPorHora: tenant.cmPorHora,
-    dificultadPorZona: tenant.zonas.map((z) => ({ zona: z.zona, multiplicador: z.multiplicador })),
-    tecnicas: tenant.tecnicas.map((t) => ({
-      nombre: t.nombre,
-      multiplicadorHoras: t.multiplicadorHoras,
-    })),
   };
 }
 
@@ -152,27 +139,6 @@ export async function actualizarCuentaTenant(
   await prisma.tenant.update({ where: { slug }, data: cambios });
 }
 
-/** Reemplaza por completo las listas de precios de un tenant ya existente. */
-async function reemplazarListasDePrecio(tenantId: string, config: TenantPricingConfig) {
-  await prisma.zonaDificultad.deleteMany({ where: { tenantId } });
-  await prisma.tecnica.deleteMany({ where: { tenantId } });
-
-  await prisma.zonaDificultad.createMany({
-    data: config.dificultadPorZona.map((z) => ({
-      tenantId,
-      zona: z.zona,
-      multiplicador: z.multiplicador,
-    })),
-  });
-  await prisma.tecnica.createMany({
-    data: config.tecnicas.map((t) => ({
-      tenantId,
-      nombre: t.nombre,
-      multiplicadorHoras: t.multiplicadorHoras,
-    })),
-  });
-}
-
 /**
  * Crea la CUENTA de un tenant nuevo (slug + contraseña), sin config de
  * precio todavía — esa se completa después con actualizarConfigTenant,
@@ -201,19 +167,15 @@ export async function actualizarConfigTenant(
 ): Promise<TenantPricingConfig> {
   validarConfigTenant(config);
 
-  await prisma.$transaction(async (tx) => {
-    const tenant = await tx.tenant.update({
-      where: { slug },
-      data: {
-        nombre: config.nombre,
-        moneda: config.moneda,
-        tarifaHoraria: config.tarifaHoraria,
-        minimoEstudio: config.minimoEstudio,
-        fijoPreparacion: config.fijoPreparacion,
-        cmPorHora: config.cmPorHora,
-      },
-    });
-    await reemplazarListasDePrecio(tenant.id, config);
+  await prisma.tenant.update({
+    where: { slug },
+    data: {
+      nombre: config.nombre,
+      moneda: config.moneda,
+      tarifaHoraria: config.tarifaHoraria,
+      minimoEstudio: config.minimoEstudio,
+      fijoPreparacion: config.fijoPreparacion,
+    },
   });
 
   const guardado = await cargarConfigTenant(slug);

@@ -1,18 +1,4 @@
-import { ZONAS_EXCLUIDAS, type TenantPricingConfig } from "./types.js";
-
-function requiereListaNoVacia(campo: string, lista: unknown[]) {
-  if (!Array.isArray(lista) || lista.length === 0) {
-    throw new Error(`"${campo}" tiene que tener al menos un elemento.`);
-  }
-}
-
-function requiereSinDuplicados(campo: string, valores: string[]) {
-  const vistos = new Set<string>();
-  for (const v of valores) {
-    if (vistos.has(v)) throw new Error(`"${campo}" tiene un valor duplicado: "${v}".`);
-    vistos.add(v);
-  }
-}
+import type { TenantPricingConfig } from "./types.js";
 
 function requiereNumeroNoNegativo(campo: string, valor: unknown) {
   if (typeof valor !== "number" || Number.isNaN(valor) || valor < 0) {
@@ -40,29 +26,4 @@ export function validarConfigTenant(config: TenantPricingConfig) {
   requiereNumeroPositivo("tarifaHoraria", config.tarifaHoraria);
   requiereNumeroNoNegativo("minimoEstudio", config.minimoEstudio);
   requiereNumeroNoNegativo("fijoPreparacion", config.fijoPreparacion);
-  // cmPorHora es un divisor en el cálculo de horas — no puede ser 0 ni negativo.
-  requiereNumeroPositivo("cmPorHora", config.cmPorHora);
-
-  requiereListaNoVacia("dificultadPorZona", config.dificultadPorZona);
-  requiereSinDuplicados(
-    "dificultadPorZona",
-    config.dificultadPorZona.map((z) => z.zona),
-  );
-  for (const z of config.dificultadPorZona) {
-    requiereTextoNoVacio("zona", z.zona);
-    if ((ZONAS_EXCLUIDAS as readonly string[]).includes(z.zona)) {
-      throw new Error(`La zona "${z.zona}" no está permitida (es una zona íntima excluida).`);
-    }
-    requiereNumeroNoNegativo(`multiplicador de dificultad de "${z.zona}"`, z.multiplicador);
-  }
-
-  requiereListaNoVacia("tecnicas", config.tecnicas);
-  requiereSinDuplicados(
-    "tecnicas",
-    config.tecnicas.map((t) => t.nombre),
-  );
-  for (const t of config.tecnicas) {
-    requiereTextoNoVacio("nombre de técnica", t.nombre);
-    requiereNumeroNoNegativo(`multiplicadorHoras de "${t.nombre}"`, t.multiplicadorHoras);
-  }
 }

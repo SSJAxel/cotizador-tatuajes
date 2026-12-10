@@ -27,12 +27,6 @@ export interface TenantPricingConfig {
    * el quiz de calibración mide tiempo de tatuaje PURO (sin prep ni stencil).
    */
   fijoPreparacion: number;
-  /** Cuántos cm cubre el tatuador por hora a dificultad/técnica base (referencia de velocidad, no un precio). */
-  cmPorHora: number;
-  /** >1 = zona más lenta/difícil de tatuar (curvas, movimiento de piel); <1 = más rápida. */
-  dificultadPorZona: { zona: string; multiplicador: number }[];
-  /** >1 = técnica que lleva más horas para el mismo tamaño (más detalle/sombreado/color). */
-  tecnicas: { nombre: string; multiplicadorHoras: number }[];
 }
 
 /**

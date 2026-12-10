@@ -432,6 +432,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+.quote-summary-enviar {
+  width: 100%;
+  margin-bottom: var(--space-5);
+}
+
 .quote-summary-codigo strong {
   color: var(--ink);
   font-family: var(--font-display);
@@ -905,17 +910,6 @@
   border-color: var(--ink);
 }
 
-.fila-lista {
-  display: flex;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.fila-lista input {
-  flex: 1;
-  min-width: 0;
-}
-
 .slug-picker {
   display: flex;
   align-items: flex-end;
@@ -1071,8 +1065,20 @@
   gap: 0.35rem;
 }
 .quiz-zona__input input {
+  /* Angosto a propósito (solo "NN min"), pero `.tenant-config input` le da el
+     padding pensado para un campo ancho (0.75rem 1rem) — sin achicarlo acá,
+     en 72px casi no queda lugar para el placeholder y se recorta visualmente
+     ("min" se leía "mir"). Se ocultan también las flechitas nativas del
+     number: ocupan ancho real y en un campo así de angosto lo empeoran. */
   width: 72px;
+  padding: 0.4rem 0.5rem;
   text-align: right;
+  -moz-appearance: textfield;
+}
+.quiz-zona__input input::-webkit-outer-spin-button,
+.quiz-zona__input input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .quiz-zona__input span {
   font-size: 0.8rem;
@@ -1092,8 +1098,18 @@
   flex: 1 0 100%;
 }
 .quiz-zona__extra input {
+  /* Mismo recorte que `.quiz-zona__input input` arriba, más grave acá por ser
+     todavía más angosto (56px) — el placeholder "cm" quedaba leyéndose como
+     una sola letra. */
   width: 56px;
+  padding: 0.4rem 0.4rem;
   text-align: right;
+  -moz-appearance: textfield;
+}
+.quiz-zona__extra input::-webkit-outer-spin-button,
+.quiz-zona__extra input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .quiz-zona__extra span {
   font-size: 0.78rem;
@@ -1224,60 +1240,12 @@
   line-height: 1.5;
 }
 
-.avanzado {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  margin-bottom: 1.25rem;
-  overflow: hidden;
-}
-.avanzado > summary {
-  cursor: pointer;
-  padding: 1rem 1.25rem;
-  font-weight: 600;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  list-style: none;
-}
-.avanzado > summary::-webkit-details-marker {
-  display: none;
-}
-.avanzado > summary::before {
-  content: "▸";
-  position: absolute;
-  margin-left: -1rem;
-  color: var(--color-muted-foreground);
-  transition: transform 0.18s var(--ease-out);
-}
-.avanzado[open] > summary::before {
-  transform: rotate(90deg);
-}
-.avanzado__nota {
-  font-weight: 400;
-  font-size: 0.8rem;
-  color: var(--color-muted-foreground);
-}
-.avanzado__body {
-  padding: 0 1.25rem 1.25rem;
-  border-top: 1px solid var(--color-border);
-}
-.avanzado__body fieldset {
-  margin-top: 1.25rem;
-}
-.campo-suelto {
-  display: block;
-  margin: 1.25rem 0;
-  max-width: 320px;
-}
-
 .panel-guardar {
-  /* No sticky: en formularios largos (con "Avanzado" abierto, 46 filas) una
-     barra sticky queda pegada al fondo de la pantalla y tapa contenido
-     durante CASI TODO el scroll, no solo al final -- se vio tapando el
-     campo "Moneda" en mobile. Un botón normal al final del form, visible
-     recién cuando llegás ahí, es menos "siempre a mano" pero nunca tapa
-     nada. */
+  /* No sticky: en formularios largos una barra sticky queda pegada al fondo
+     de la pantalla y tapa contenido durante CASI TODO el scroll, no solo al
+     final -- se vio tapando el campo "Moneda" en mobile. Un botón normal al
+     final del form, visible recién cuando llegás ahí, es menos "siempre a
+     mano" pero nunca tapa nada. */
   margin-top: 1.5rem;
   padding: 1rem;
   background: var(--color-background);

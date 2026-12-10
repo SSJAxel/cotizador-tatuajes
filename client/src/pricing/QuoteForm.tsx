@@ -17,6 +17,7 @@ export function QuoteForm() {
   const [cargando, setCargando] = useState(false);
   const [mostrarVista3D, setMostrarVista3D] = useState(false);
   const [precioAnim, setPrecioAnim] = useState(0);
+  const [envioEstado, setEnvioEstado] = useState<"idle" | "copiado" | "enviado">("idle");
 
   useEffect(() => {
     fetch(`${API_URL}/tenants/${TENANT_SLUG}/options`)
@@ -102,6 +103,7 @@ export function QuoteForm() {
     setCargando(true);
     setError(null);
     setResultado(null);
+    setEnvioEstado("idle");
 
     try {
       const res = await fetch(`${API_URL}/tenants/${TENANT_SLUG}/quote`, {
@@ -199,6 +201,33 @@ export function QuoteForm() {
   }
 
   const estiloActual = config.estilos.find((e) => e.estilo === input.estilo) ?? config.estilos[0];
+
+  async function enviarATatuador() {
+    if (!resultado) return;
+    const texto =
+      `Hola! Cotizé un tatuaje con ${config?.nombre ?? "capicotizador"}.\n` +
+      `${ETIQUETAS[input!.estilo] ?? input!.estilo} en ${ETIQUETAS[input!.zona] ?? input!.zona}, ` +
+      `${input!.tamanoCm} cm. Precio estimado: ${config?.moneda} ${resultado.precioEstimado.toLocaleString("es-AR")}.\n` +
+      `Código: ${resultado.codigo}`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ text: texto });
+        setEnvioEstado("enviado");
+        return;
+      } catch {
+        // el usuario canceló el share nativo — no es un error, no hacemos nada más
+        return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(texto);
+      setEnvioEstado("copiado");
+    } catch {
+      setEnvioEstado("idle");
+    }
+  }
 
   return (
     <div className="quote-page">
@@ -327,6 +356,15 @@ export function QuoteForm() {
                 <br />
                 Guardalo y mostráselo al tatuador cuando reserves tu turno.
               </p>
+              <button
+                type="button"
+                className="btn-secundario quote-summary-enviar"
+                onClick={enviarATatuador}
+              >
+                {envioEstado === "enviado" && "¡Enviado!"}
+                {envioEstado === "copiado" && "Copiado — pegalo en el chat"}
+                {envioEstado === "idle" && "Enviar cotización al tatuador"}
+              </button>
               <details className="quote-breakdown">
                 <summary>Ver desglose</summary>
                 <ul>

@@ -936,6 +936,47 @@ mocks), probado en navegador real (Playwright) y contra la DB real vía API.
     variantes y segundo tamaño, cotizar y ver el código, buscar ese código
     en el panel y dejarle feedback, sin errores de consola.
 
+## Limpieza de legacy + bugs de UI (2026-12-09)
+
+El usuario reportó varios problemas de claridad en el panel del tatuador (confusión con
+`cm por hora`, "dificultad del cuerpo", "técnicas" sin saber qué número usar) y un bug de
+renderizado ("me pide mir y min"). Investigando a fondo:
+
+- **El bloque "Avanzado" (`cmPorHora` + `dificultadPorZona` + `tecnicas`, en "Mi estudio")
+  era 100% legacy muerto** desde el refactor "motor conectado al quiz" (2026-12-03):
+  `calculate.ts` solo lee `tarifaHoraria`/`minimoEstudio`/`fijoPreparacion`, nunca esos tres
+  campos — pero la UI seguía mostrándolos como obligatorios y con el texto "alimentan el
+  motor viejo" (falso). Esa confusión no era de wording, era UI mostrando un sistema
+  muerto. **Se retiró entero**: tipo `TenantPricingConfig` simplificado (sin esos 3
+  campos), `validateConfig.ts` ya no los exige, `tenantConfig.ts` ya no los lee/escribe,
+  `server/src/pricing/fixtures.ts` (huérfano, cero importadores) y
+  `client/.../fixtures.ts`'s `PLANTILLA_ESTANDAR` borrados. Sin migración destructiva de
+  DB — las columnas/tablas (`cmPorHora`, `ZonaDificultad`, `Tecnica`) quedan huérfanas,
+  mismo criterio que `CalidadProducto`/`Horario`.
+- **Bug real de renderizado encontrado y confirmado con zoom en Playwright**: los inputs
+  angostos de minutos/segundo-tamaño en el quiz (`.quiz-zona__input input` 72px,
+  `.quiz-zona__extra input` 56px) heredaban el padding pensado para inputs anchos
+  (`.tenant-config input { padding: 0.75rem 1rem }`) — en una caja de 56-72px eso no deja
+  lugar para el placeholder, que se veía literalmente recortado: "min" se leía "mir" y
+  "cm" se leía apenas "c". Arreglado con padding propio más chico + ocultando las flechitas
+  nativas del `<input type="number">` (que también comían ancho). Esto explicaba de raíz
+  la confusión de "no se explica cuánto es el tamaño que dice" en el punto 5 del usuario.
+- **"Elegir técnicas dentro de cada estilo" (no por defecto) ya existía** —
+  `QuizCalibracion.tsx` tiene un checkbox grid propio por estilo, sin relación con el
+  sistema legacy recién retirado. Probablemente la confusión era justamente por tener DOS
+  sistemas de técnicas a la vez (el legacy plano + este por estilo); con uno solo debería
+  quedar claro.
+- **Botón "Enviar cotización al tatuador"** agregado en el resultado del cliente
+  (`QuoteForm.tsx`): usa `navigator.share` (deja elegir WhatsApp/SMS/lo que sea en el
+  celular) con fallback a copiar al portapapeles si el navegador no soporta Web Share —
+  sin agregar backend ni pedir el teléfono del tatuador. Mensaje incluye estudio, estilo,
+  zona, tamaño, precio y código.
+
+Verificado con Playwright (instalado/desinstalado temporal, mismo patrón de siempre):
+flujo completo de registro → guardar "Mi estudio" sin el bloque Avanzado → calibrar un
+estilo con el placeholder "min"/"cm" legible → cotizar y copiar el mensaje al portapapeles,
+sin errores de consola. Tests del server y typecheck de ambos paquetes en verde.
+
 ## Próximos pasos
 
 1. ~~Autenticación/cuentas por tenant~~, ~~recuperación/cambio de

@@ -4,12 +4,13 @@ import {
   ESTILOS,
   NIVELES,
   QUIZ_ZONAS,
-  REFERENCIA_CM,
   TECNICAS,
   etiqueta,
   fotoEstilo,
   type CalibracionEstilo,
   type NivelEstilo,
+  type OrigenTiempo,
+  type TiempoZona,
   type VarianteCalibrada,
 } from "./quizData";
 
@@ -20,34 +21,144 @@ interface Props {
   token: string;
 }
 
-interface SegundoTamano {
-  cm: string;
-  minutos: string;
+/** Estado de UNA de las 10 zonas ancla dentro del quiz en curso. */
+type EstadoZona = "pendiente" | "medido" | "estimado";
+
+interface ZonaCalib {
+  zona: string;
+  estado: EstadoZona;
+  minutos: number | null;
+  tamanoCm: number | null;
+  /** Segundo trabajo real cargado a OTRO tamaño en la misma zona — permite
+   *  derivar cómo escala el tiempo (ver estimarMinutos en calculate.ts). */
+  segundo: { tamanoCm: number; minutos: number } | null;
 }
 
-/** Edición en curso de un estilo: nivel + minutos por zona (como texto mientras se tipea). */
+/** Qué pantalla del quiz se está mostrando ahora mismo. */
+type Etapa = "real" | "comparar" | "resumen";
+
 interface Edicion {
   estilo: string;
   nivel: NivelEstilo;
   tecnicas: string[];
-  minutos: Record<string, string>;
-  /** Segundo tamaño opcional por zona, para derivar cómo escala el tiempo de ESTE tatuador. */
-  segundoTamano: Record<string, SegundoTamano>;
+  zonas: ZonaCalib[];
+  etapa: Etapa;
+  /** Zona que se está cargando (en "real") o estimando (en "comparar"). */
+  zonaObjetivo: string | null;
 }
 
-/** Edición en curso de una variante (nombre libre + minutos por zona). */
 interface EdicionVariante {
-  id: string | null; // null = todavía no se guardó ninguna vez
+  id: string | null;
   nombre: string;
   minutos: Record<string, string>;
 }
 
-function zonasVacias(): Record<string, string> {
-  return Object.fromEntries(QUIZ_ZONAS.map((z) => [z, ""]));
+/** Factor relativo de cada opción de la escala de comparación. */
+const ESCALA_COMPARACION: { valor: number; label: string; factor: number }[] = [
+  { valor: -2, label: "Mucho menos", factor: 0.6 },
+  { valor: -1, label: "Un poco menos", factor: 0.8 },
+  { valor: 0, label: "Similar", factor: 1.0 },
+  { valor: 1, label: "Un poco más", factor: 1.25 },
+  { valor: 2, label: "Mucho más", factor: 1.6 },
+];
+
+function zonasVacias(): ZonaCalib[] {
+  return QUIZ_ZONAS.map((z) => ({ zona: z, estado: "pendiente", minutos: null, tamanoCm: null, segundo: null }));
 }
 
-function segundoTamanoVacio(): Record<string, SegundoTamano> {
-  return Object.fromEntries(QUIZ_ZONAS.map((z) => [z, { cm: "", minutos: "" }]));
+function dolorDe(zona: string): number {
+  return DOLOR_POR_ZONA[zona] ?? 5;
+}
+
+function claseDolor(dolor: number): string {
+  if (dolor >= 8) return "dolor--alto";
+  if (dolor >= 6) return "dolor--medio";
+  return "dolor--bajo";
+}
+
+/** Minutos normalizados a una referencia de 10cm, solo para comparar entre zonas. */
+function equiv10(z: ZonaCalib): number {
+  if (z.minutos === null) return 0;
+  const tamano = z.tamanoCm ?? 10;
+  return (z.minutos / tamano) * 10;
+}
+
+/** La zona ya conocida más parecida en dolor a `target` — el ancla de comparación. */
+function zonaMasParecida(zonas: ZonaCalib[], target: ZonaCalib): ZonaCalib | null {
+  const conocidas = zonas.filter((z) => z.estado !== "pendiente");
+  if (conocidas.length === 0) return null;
+  return conocidas.reduce((mejor, z) =>
+    Math.abs(dolorDe(z.zona) - dolorDe(target.zona)) < Math.abs(dolorDe(mejor.zona) - dolorDe(target.zona))
+      ? z
+      : mejor,
+  );
+}
+
+/** Entre las zonas pendientes, la que tiene una zona conocida más cercana en dolor. */
+function elegirSiguientePendiente(zonas: ZonaCalib[]): ZonaCalib | null {
+  const pendientes = zonas.filter((z) => z.estado === "pendiente");
+  if (pendientes.length === 0) return null;
+  const conocidas = zonas.filter((z) => z.estado !== "pendiente");
+  if (conocidas.length === 0) return pendientes[0];
+
+  let mejor = pendientes[0];
+  let mejorDistancia = Infinity;
+  for (const p of pendientes) {
+    for (const k of conocidas) {
+      const distancia = Math.abs(dolorDe(p.zona) - dolorDe(k.zona));
+      if (distancia < mejorDistancia) {
+        mejorDistancia = distancia;
+        mejor = p;
+      }
+    }
+  }
+  return mejor;
+}
+
+function construirTiempos(zonas: ZonaCalib[]): TiempoZona[] {
+  const out: TiempoZona[] = [];
+  for (const z of zonas) {
+    if (z.estado === "pendiente" || z.minutos === null || z.tamanoCm === null) continue;
+    out.push({
+      zona: z.zona,
+      minutos: Math.round(z.minutos),
+      tamanoCm: z.tamanoCm,
+      origen: z.estado as OrigenTiempo,
+    });
+    if (z.segundo) {
+      out.push({
+        zona: z.zona,
+        minutos: Math.round(z.segundo.minutos),
+        tamanoCm: z.segundo.tamanoCm,
+        origen: "medido",
+      });
+    }
+  }
+  return out;
+}
+
+/** Reconstruye el estado del quiz a partir de la calibración ya guardada. */
+function zonasDesdeCalibracion(tiempos: TiempoZona[]): ZonaCalib[] {
+  const porZona = new Map<string, TiempoZona[]>();
+  for (const t of tiempos) {
+    if (!porZona.has(t.zona)) porZona.set(t.zona, []);
+    porZona.get(t.zona)!.push(t);
+  }
+  return QUIZ_ZONAS.map((zona) => {
+    const puntos = porZona.get(zona) ?? [];
+    if (puntos.length === 0) {
+      return { zona, estado: "pendiente", minutos: null, tamanoCm: null, segundo: null };
+    }
+    const principal = puntos.find((p) => (p.tamanoCm ?? 10) === 10) ?? puntos[0];
+    const extra = puntos.find((p) => p !== principal);
+    return {
+      zona,
+      estado: (principal.origen ?? "medido") as EstadoZona,
+      minutos: principal.minutos,
+      tamanoCm: principal.tamanoCm ?? 10,
+      segundo: extra ? { tamanoCm: extra.tamanoCm ?? 10, minutos: extra.minutos } : null,
+    };
+  });
 }
 
 /** Foto de referencia del estilo, con fallback a un placeholder si todavía no hay archivo. */
@@ -73,22 +184,24 @@ function FotoReferencia({ estilo }: { estilo: string }) {
   );
 }
 
-function claseDolor(dolor: number): string {
-  if (dolor >= 8) return "dolor--alto";
-  if (dolor >= 6) return "dolor--medio";
-  return "dolor--bajo";
-}
-
 export function QuizCalibracion({ slug, token }: Props) {
   const [calibraciones, setCalibraciones] = useState<CalibracionEstilo[]>([]);
   const [edicion, setEdicion] = useState<Edicion | null>(null);
-  const [segundoTamanoAbierto, setSegundoTamanoAbierto] = useState<Set<string>>(new Set());
   const [varianteEdicion, setVarianteEdicion] = useState<EdicionVariante | null>(null);
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [guardandoVariante, setGuardandoVariante] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+
+  // Campos del form de "tatuaje real" (texto mientras se tipea).
+  const [formZona, setFormZona] = useState("");
+  const [formTamano, setFormTamano] = useState("");
+  const [formHoras, setFormHoras] = useState("");
+  const [formMin, setFormMin] = useState("");
+
+  // Selección en curso del paso de comparación.
+  const [comparacionElegida, setComparacionElegida] = useState<number | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -110,93 +223,83 @@ export function QuizCalibracion({ slug, token }: Props) {
 
   const estilosCalibrados = new Set(calibraciones.map((c) => c.estilo));
   const estilosDisponibles = ESTILOS.filter((e) => !estilosCalibrados.has(e));
-  // El estilo en edición, ya guardado al menos una vez (recién ahí tiene sentido
-  // mostrarle la sección de variantes — necesitan un EstiloTenant existente).
   const estiloGuardado = edicion ? calibraciones.find((c) => c.estilo === edicion.estilo) : undefined;
   const variantesDelEstilo = estiloGuardado?.variantes ?? [];
+
+  function abrirFormReal(zona: string) {
+    setComparacionElegida(null);
+    setFormZona(zona);
+    const actual = edicion?.zonas.find((z) => z.zona === zona);
+    if (actual && actual.estado !== "pendiente" && actual.minutos !== null) {
+      setFormTamano(String(actual.tamanoCm ?? 10));
+      setFormHoras(String(Math.floor(actual.minutos / 60)));
+      setFormMin(String(Math.round(actual.minutos % 60)));
+    } else {
+      setFormTamano("");
+      setFormHoras("");
+      setFormMin("");
+    }
+    setEdicion((prev) => (prev ? { ...prev, etapa: "real", zonaObjetivo: zona } : prev));
+  }
+
+  function avanzar(zonas: ZonaCalib[]) {
+    const siguiente = elegirSiguientePendiente(zonas);
+    if (!siguiente) {
+      setEdicion((prev) => (prev ? { ...prev, zonas, etapa: "resumen", zonaObjetivo: null } : prev));
+      return;
+    }
+    setComparacionElegida(null);
+    setEdicion((prev) =>
+      prev ? { ...prev, zonas, etapa: "comparar", zonaObjetivo: siguiente.zona } : prev,
+    );
+  }
 
   function empezarNuevo(estilo: string) {
     setError(null);
     setMensaje(null);
     setVarianteEdicion(null);
-    setSegundoTamanoAbierto(new Set());
-    setEdicion({
-      estilo,
-      nivel: "sabe",
-      tecnicas: [],
-      minutos: zonasVacias(),
-      segundoTamano: segundoTamanoVacio(),
-    });
+    const zonas = zonasVacias();
+    setEdicion({ estilo, nivel: "sabe", tecnicas: [], zonas, etapa: "real", zonaObjetivo: zonas[0].zona });
+    setFormZona(zonas[0].zona);
+    setFormTamano("");
+    setFormHoras("");
+    setFormMin("");
   }
 
   function editarExistente(cal: CalibracionEstilo) {
     setError(null);
     setMensaje(null);
     setVarianteEdicion(null);
-
-    // La calibración base vive en las filas con tamanoCm 10 (o sin tamanoCm,
-    // que default a 10) — el resto son segundos tamaños opcionales por zona.
-    const porZonaBase = new Map(
-      cal.tiempos.filter((t) => (t.tamanoCm ?? 10) === 10).map((t) => [t.zona, t.minutos]),
-    );
-    const extraPorZona = new Map<string, SegundoTamano>();
-    for (const t of cal.tiempos) {
-      const cm = t.tamanoCm ?? 10;
-      if (cm !== 10 && !extraPorZona.has(t.zona)) {
-        extraPorZona.set(t.zona, { cm: String(cm), minutos: String(t.minutos) });
-      }
-    }
-
-    setSegundoTamanoAbierto(new Set(extraPorZona.keys()));
+    const zonas = zonasDesdeCalibracion(cal.tiempos);
+    const hayPendientes = zonas.some((z) => z.estado === "pendiente");
     setEdicion({
       estilo: cal.estilo,
       nivel: cal.nivel,
       tecnicas: cal.tecnicas ?? [],
-      minutos: Object.fromEntries(
-        QUIZ_ZONAS.map((z) => [z, porZonaBase.has(z) ? String(porZonaBase.get(z)) : ""]),
-      ),
-      segundoTamano: Object.fromEntries(
-        QUIZ_ZONAS.map((z) => [z, extraPorZona.get(z) ?? { cm: "", minutos: "" }]),
-      ),
+      zonas,
+      etapa: hayPendientes ? "resumen" : "resumen",
+      zonaObjetivo: null,
     });
   }
 
-  async function guardar() {
+  async function guardar(zonasFinales?: ZonaCalib[]) {
     if (!edicion) return;
+    const zonas = zonasFinales ?? edicion.zonas;
     setError(null);
     setMensaje(null);
 
-    const base = QUIZ_ZONAS.map((z) => ({ zona: z, minutos: Number(edicion.minutos[z]) })).filter(
-      (t) => Number.isInteger(t.minutos) && t.minutos > 0,
-    );
-
-    if (base.length === 0) {
-      setError("Cargá al menos una zona con minutos (entero mayor a 0).");
+    const tiempos = construirTiempos(zonas);
+    if (tiempos.length === 0) {
+      setError("Cargá al menos un tatuaje real para empezar.");
       return;
     }
-
-    // Segundos tamaños: solo los que tienen AMBOS campos completos y válidos.
-    const extra = QUIZ_ZONAS.flatMap((z) => {
-      const { cm, minutos } = edicion.segundoTamano[z];
-      if (!cm || !minutos) return [];
-      const cmNum = Number(cm);
-      const minNum = Number(minutos);
-      if (!Number.isInteger(cmNum) || cmNum <= 0 || !Number.isInteger(minNum) || minNum <= 0) {
-        return [];
-      }
-      return [{ zona: z, minutos: minNum, tamanoCm: cmNum }];
-    });
 
     setGuardando(true);
     try {
       const res = await fetch(`${API_URL}/tenants/${slug}/calibracion/${edicion.estilo}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          nivel: edicion.nivel,
-          tecnicas: edicion.tecnicas,
-          tiempos: [...base, ...extra],
-        }),
+        body: JSON.stringify({ nivel: edicion.nivel, tecnicas: edicion.tecnicas, tiempos }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "No se pudo guardar.");
@@ -236,26 +339,45 @@ export function QuizCalibracion({ slug, token }: Props) {
     }
   }
 
-  function toggleSegundoTamano(zona: string) {
-    const copia = new Set(segundoTamanoAbierto);
-    if (copia.has(zona)) {
-      copia.delete(zona);
-      if (edicion) {
-        setEdicion({
-          ...edicion,
-          segundoTamano: { ...edicion.segundoTamano, [zona]: { cm: "", minutos: "" } },
-        });
+  function confirmarFormReal() {
+    if (!edicion) return;
+    const tamanoNum = Math.round(Number(formTamano));
+    const totalMin = Math.round((Number(formHoras) || 0) * 60 + (Number(formMin) || 0));
+    if (!(tamanoNum > 0) || !(totalMin > 0)) return;
+
+    const zonas = edicion.zonas.map((z) => {
+      if (z.zona !== formZona) return z;
+      if (z.estado !== "pendiente" && z.tamanoCm !== null && z.tamanoCm !== tamanoNum) {
+        // Ya había un punto real a otro tamaño: éste queda como segundo punto,
+        // para que el motor derive cómo escala el tiempo de ESTA zona.
+        return { ...z, segundo: { tamanoCm: tamanoNum, minutos: totalMin } };
       }
-    } else {
-      copia.add(zona);
-    }
-    setSegundoTamanoAbierto(copia);
+      return { ...z, estado: "medido" as EstadoZona, minutos: totalMin, tamanoCm: tamanoNum, segundo: null };
+    });
+
+    avanzar(zonas);
+  }
+
+  function confirmarComparacion() {
+    if (!edicion || !edicion.zonaObjetivo || comparacionElegida === null) return;
+    const target = edicion.zonas.find((z) => z.zona === edicion.zonaObjetivo)!;
+    const anchor = zonaMasParecida(edicion.zonas, target);
+    if (!anchor) return;
+    const opcion = ESCALA_COMPARACION.find((o) => o.valor === comparacionElegida)!;
+    const estimado = equiv10(anchor) * opcion.factor;
+
+    const zonas = edicion.zonas.map((z) =>
+      z.zona === target.zona
+        ? { ...z, estado: "estimado" as EstadoZona, minutos: estimado, tamanoCm: 10, segundo: null }
+        : z,
+    );
+    avanzar(zonas);
   }
 
   function empezarVarianteNueva() {
     setError(null);
     setMensaje(null);
-    setVarianteEdicion({ id: null, nombre: "", minutos: zonasVacias() });
+    setVarianteEdicion({ id: null, nombre: "", minutos: Object.fromEntries(QUIZ_ZONAS.map((z) => [z, ""])) });
   }
 
   function editarVariante(v: VarianteCalibrada) {
@@ -311,10 +433,7 @@ export function QuizCalibracion({ slug, token }: Props) {
         prev.map((c) => {
           if (c.estilo !== edicion.estilo) return c;
           const resto = c.variantes.filter((v) => v.id !== guardada.id);
-          return {
-            ...c,
-            variantes: [...resto, guardada].sort((a, b) => a.nombre.localeCompare(b.nombre)),
-          };
+          return { ...c, variantes: [...resto, guardada].sort((a, b) => a.nombre.localeCompare(b.nombre)) };
         }),
       );
       setVarianteEdicion(null);
@@ -352,18 +471,16 @@ export function QuizCalibracion({ slug, token }: Props) {
     }
   }
 
-  const completadas = edicion
-    ? QUIZ_ZONAS.filter((z) => Number(edicion.minutos[z]) > 0).length
-    : 0;
+  const zonasCubiertas = (cal: CalibracionEstilo) => new Set(cal.tiempos.map((t) => t.zona)).size;
 
   return (
     <section className="quiz-calibracion">
       <header className="quiz-calibracion__head">
         <h2>Calibración por estilo</h2>
         <p className="disclaimer">
-          Decinos qué estilos hacés y cuánto tiempo te lleva cada uno en distintas zonas.
-          Así el cotizador usa <strong>tu</strong> realidad, no un promedio genérico — tu
-          línea fina puede ser rapidísima y tu realismo lento, o al revés.
+          Contanos de trabajos reales que ya hiciste — tamaño y tiempo tal cual pasaron, nada
+          inventado. Para lo que todavía no mediste, te preguntamos cómo se compara con algo que
+          ya sabemos de vos.
         </p>
       </header>
 
@@ -371,7 +488,6 @@ export function QuizCalibracion({ slug, token }: Props) {
       {error && <p className="error">{error}</p>}
       {mensaje && <p className="mensaje">{mensaje}</p>}
 
-      {/* Estilos ya calibrados, agrupados por nivel */}
       {calibraciones.length > 0 && (
         <div className="quiz-grupos">
           {NIVELES.map((nivel) => {
@@ -385,24 +501,32 @@ export function QuizCalibracion({ slug, token }: Props) {
                 </h3>
                 <div className="quiz-cards">
                   {delNivel.map((cal) => {
-                    const completo = cal.tiempos.length >= QUIZ_ZONAS.length;
+                    const cubiertas = zonasCubiertas(cal);
+                    const completo = cubiertas >= QUIZ_ZONAS.length;
+                    const medidos = cal.tiempos.filter((t) => (t.origen ?? "medido") === "medido").length;
+                    const estimados = cubiertas - medidos > 0 ? cubiertas - medidos : 0;
                     return (
                       <div className="estilo-card" key={cal.estilo}>
                         <div className="estilo-card__top">
                           <strong>{etiqueta(cal.estilo)}</strong>
-                          <span
-                            className={`estilo-card__estado ${completo ? "ok" : "parcial"}`}
-                          >
-                            {cal.tiempos.length}/{QUIZ_ZONAS.length} zonas
+                          <span className={`estilo-card__estado ${completo ? "ok" : "parcial"}`}>
+                            {cubiertas}/{QUIZ_ZONAS.length} zonas
                           </span>
                         </div>
                         <div className="estilo-card__barra" aria-hidden="true">
-                          <span
-                            style={{
-                              width: `${(cal.tiempos.length / QUIZ_ZONAS.length) * 100}%`,
-                            }}
-                          />
+                          <span style={{ width: `${(cubiertas / QUIZ_ZONAS.length) * 100}%` }} />
                         </div>
+                        {cubiertas > 0 && (
+                          <p className="estilo-card__origen">
+                            <span className="origen-dot medido" /> {medidos} medidas
+                            {estimados > 0 && (
+                              <>
+                                {" · "}
+                                <span className="origen-dot estimado" /> {estimados} estimadas
+                              </>
+                            )}
+                          </p>
+                        )}
                         {cal.tecnicas && cal.tecnicas.length > 0 && (
                           <div className="estilo-card__tecnicas">
                             {cal.tecnicas.map((t) => (
@@ -425,11 +549,7 @@ export function QuizCalibracion({ slug, token }: Props) {
                           <button type="button" onClick={() => editarExistente(cal)}>
                             Editar
                           </button>
-                          <button
-                            type="button"
-                            className="btn-quitar"
-                            onClick={() => quitar(cal.estilo)}
-                          >
+                          <button type="button" className="btn-quitar" onClick={() => quitar(cal.estilo)}>
                             Quitar
                           </button>
                         </div>
@@ -443,7 +563,6 @@ export function QuizCalibracion({ slug, token }: Props) {
         </div>
       )}
 
-      {/* Agregar estilo nuevo */}
       {!edicion && estilosDisponibles.length > 0 && (
         <div className="quiz-agregar">
           <label>
@@ -472,21 +591,27 @@ export function QuizCalibracion({ slug, token }: Props) {
         <p className="disclaimer">Ya calibraste todos los estilos disponibles.</p>
       )}
 
-      {/* Quiz del estilo en edición */}
       {edicion && (
         <div className="quiz-form">
           <div className="quiz-form__head">
             <h3>{etiqueta(edicion.estilo)}</h3>
-            <span className="quiz-form__progreso">
-              {completadas}/{QUIZ_ZONAS.length} zonas
-            </span>
+            <button
+              type="button"
+              className="btn-link-chico"
+              onClick={() => {
+                setEdicion(null);
+                setVarianteEdicion(null);
+              }}
+            >
+              Cerrar
+            </button>
           </div>
 
           <div className="quiz-ref">
             <FotoReferencia estilo={edicion.estilo} />
             <p className="disclaimer">
-              Imaginá un diseño típico de <strong>{etiqueta(edicion.estilo)}</strong> de
-              ~{REFERENCIA_CM} cm.
+              Foto de referencia de <strong>{etiqueta(edicion.estilo)}</strong> — no hace falta que
+              el trabajo real que cargues abajo se parezca, es solo para ubicarte.
             </p>
           </div>
 
@@ -494,9 +619,7 @@ export function QuizCalibracion({ slug, token }: Props) {
             Tu nivel con este estilo
             <select
               value={edicion.nivel}
-              onChange={(e) =>
-                setEdicion({ ...edicion, nivel: e.target.value as NivelEstilo })
-              }
+              onChange={(e) => setEdicion({ ...edicion, nivel: e.target.value as NivelEstilo })}
             >
               {NIVELES.map((n) => (
                 <option key={n.value} value={n.value}>
@@ -509,17 +632,14 @@ export function QuizCalibracion({ slug, token }: Props) {
           <fieldset className="quiz-tecnicas">
             <legend>¿Qué técnicas combina este estilo?</legend>
             <p className="disclaimer">
-              El método de ejecución. Un estilo puede llevar varias (ej. lettering =
-              línea fina + puntillismo de arrastre).
+              El método de ejecución. Un estilo puede llevar varias (ej. lettering = línea fina +
+              puntillismo de arrastre).
             </p>
             <div className="quiz-tecnicas__grid">
               {TECNICAS.map((tec) => {
                 const marcada = edicion.tecnicas.includes(tec.slug);
                 return (
-                  <label
-                    key={tec.slug}
-                    className={`tecnica-chip ${marcada ? "activa" : ""}`}
-                  >
+                  <label key={tec.slug} className={`tecnica-chip ${marcada ? "activa" : ""}`}>
                     <input
                       type="checkbox"
                       checked={marcada}
@@ -540,131 +660,251 @@ export function QuizCalibracion({ slug, token }: Props) {
             </div>
           </fieldset>
 
-          <p className="disclaimer">
-            Por cada zona: <strong>¿cuántos minutos</strong> te lleva tatuar ese diseño ahí,
-            <strong> sin contar</strong> preparación del estudio ni colocación del stencil?
-          </p>
+          {/* ===== Workspace de calibración: rail + etapa activa ===== */}
+          <div className="calib-workspace">
+            <aside className="calib-rail">
+              <div className="calib-dial">
+                <svg className="calib-dial__ring" width="56" height="56" viewBox="0 0 56 56">
+                  <circle cx="28" cy="28" r="24" fill="none" stroke="var(--color-border)" strokeWidth="5" />
+                  <circle
+                    cx="28"
+                    cy="28"
+                    r="24"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray="150.8"
+                    strokeDashoffset={
+                      150.8 - (150.8 * edicion.zonas.filter((z) => z.estado !== "pendiente").length) / QUIZ_ZONAS.length
+                    }
+                    transform="rotate(-90 28 28)"
+                  />
+                </svg>
+                <div className="calib-dial__count">
+                  <span>
+                    {edicion.zonas.filter((z) => z.estado !== "pendiente").length}/{QUIZ_ZONAS.length}
+                  </span>
+                  <small>zonas listas</small>
+                </div>
+              </div>
+              <div className="calib-zona-list">
+                {edicion.zonas.map((z) => (
+                  <button
+                    type="button"
+                    key={z.zona}
+                    className={`calib-zona-row ${edicion.zonaObjetivo === z.zona ? "current" : ""}`}
+                    onClick={() => abrirFormReal(z.zona)}
+                    title="Cargar o corregir un trabajo real de esta zona"
+                  >
+                    <span className="calib-zona-row__name">{etiqueta(z.zona)}</span>
+                    <span className="calib-zona-row__min">{z.minutos !== null ? `${Math.round(z.minutos)} min` : "—"}</span>
+                    <span className={`calib-status-dot ${z.estado}`} />
+                  </button>
+                ))}
+              </div>
+            </aside>
 
-          <div className="quiz-zonas">
-            {QUIZ_ZONAS.map((zona) => {
-              const dolor = DOLOR_POR_ZONA[zona] ?? 5;
-              const abierto = segundoTamanoAbierto.has(zona);
-              return (
-                <div className="quiz-zona" key={zona}>
-                  <div className="quiz-zona__fila">
-                    <div className="quiz-zona__label">
-                      <span>{etiqueta(zona)}</span>
-                      <span className={`dolor-badge ${claseDolor(dolor)}`} title="Nivel de dolor">
-                        dolor {dolor}/10
-                      </span>
-                    </div>
-                    <div className="quiz-zona__input">
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        placeholder="min"
-                        value={edicion.minutos[zona]}
-                        onChange={(e) =>
-                          setEdicion({
-                            ...edicion,
-                            minutos: { ...edicion.minutos, [zona]: e.target.value },
-                          })
-                        }
-                      />
-                      <span>min</span>
-                    </div>
+            <div className="calib-stage">
+              {edicion.etapa === "real" && (
+                <div className="calib-step">
+                  <div className="calib-step__eyebrow">Trabajo real</div>
+                  <h4>Contanos de un tatuaje que ya hiciste</h4>
+                  <p className="disclaimer">
+                    {etiqueta(formZona)} — pensá en uno concreto, no en un promedio. Tiempo de
+                    tatuaje puro, sin contar preparación ni stencil.
+                  </p>
+
+                  <div className="calib-real-form">
+                    <label className="calib-field calib-field--full">
+                      <span>Zona del cuerpo</span>
+                      <select value={formZona} onChange={(e) => abrirFormReal(e.target.value)}>
+                        {edicion.zonas.map((z) => (
+                          <option key={z.zona} value={z.zona}>
+                            {etiqueta(z.zona)} — dolor {dolorDe(z.zona)}/10
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="calib-field">
+                      <span>Tamaño real</span>
+                      <div className="calib-field-input">
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          placeholder="14"
+                          value={formTamano}
+                          onChange={(e) => setFormTamano(e.target.value)}
+                        />
+                        <span>cm</span>
+                      </div>
+                    </label>
+                    <label className="calib-field">
+                      <span>Tiempo que te llevó</span>
+                      <div className="calib-time-pair">
+                        <div className="calib-field-input">
+                          <input
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            placeholder="2"
+                            value={formHoras}
+                            onChange={(e) => setFormHoras(e.target.value)}
+                          />
+                          <span>h</span>
+                        </div>
+                        <div className="calib-field-input">
+                          <input
+                            type="number"
+                            min={0}
+                            max={59}
+                            step={1}
+                            inputMode="numeric"
+                            placeholder="30"
+                            value={formMin}
+                            onChange={(e) => setFormMin(e.target.value)}
+                          />
+                          <span>min</span>
+                        </div>
+                      </div>
+                    </label>
                   </div>
 
-                  {abierto ? (
-                    <div className="quiz-zona__extra">
-                      <span className="quiz-zona__extra-label">Otro tamaño, para medir la escala:</span>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        placeholder="cm"
-                        value={edicion.segundoTamano[zona].cm}
-                        onChange={(e) =>
-                          setEdicion({
-                            ...edicion,
-                            segundoTamano: {
-                              ...edicion.segundoTamano,
-                              [zona]: { ...edicion.segundoTamano[zona], cm: e.target.value },
-                            },
-                          })
-                        }
-                      />
-                      <span>cm →</span>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        placeholder="min"
-                        value={edicion.segundoTamano[zona].minutos}
-                        onChange={(e) =>
-                          setEdicion({
-                            ...edicion,
-                            segundoTamano: {
-                              ...edicion.segundoTamano,
-                              [zona]: { ...edicion.segundoTamano[zona], minutos: e.target.value },
-                            },
-                          })
-                        }
-                      />
-                      <span>min</span>
+                  <div className="calib-actions">
+                    <button type="button" onClick={confirmarFormReal}>
+                      Guardar y seguir
+                    </button>
+                    {edicion.zonas.some((z) => z.estado !== "pendiente") && (
                       <button
                         type="button"
-                        className="btn-link-chico"
-                        onClick={() => toggleSegundoTamano(zona)}
+                        className="btn-secundario"
+                        onClick={() => avanzar(edicion.zonas)}
                       >
-                        Quitar
+                        Volver a comparar en vez de esto
                       </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-link-chico"
-                      onClick={() => toggleSegundoTamano(zona)}
-                    >
-                      + agregar otro tamaño
-                    </button>
-                  )}
+                    )}
+                  </div>
                 </div>
-              );
-            })}
+              )}
+
+              {edicion.etapa === "comparar" &&
+                edicion.zonaObjetivo &&
+                (() => {
+                  const target = edicion.zonas.find((z) => z.zona === edicion.zonaObjetivo)!;
+                  const anchor = zonaMasParecida(edicion.zonas, target);
+                  if (!anchor) return null;
+                  const opcionElegida =
+                    comparacionElegida !== null
+                      ? ESCALA_COMPARACION.find((o) => o.valor === comparacionElegida)
+                      : undefined;
+                  const estimadoPreview = opcionElegida ? equiv10(anchor) * opcionElegida.factor : null;
+                  return (
+                    <div className="calib-step">
+                      <div className="calib-step__eyebrow">Comparación rápida</div>
+                      <h4>¿{etiqueta(target.zona)} te lleva más o menos tiempo?</h4>
+                      <p className="disclaimer">
+                        La comparamos contra <b>{etiqueta(anchor.zona)}</b>, la zona más parecida en
+                        dificultad de las que ya sabemos de vos.
+                      </p>
+
+                      <div className="calib-versus">
+                        <div className="versus-card known">
+                          <div className="vc-label">Ya sabemos — dolor {dolorDe(anchor.zona)}/10</div>
+                          <div className="vc-zona">{etiqueta(anchor.zona)}</div>
+                          <div className="vc-time">{Math.round(equiv10(anchor))} min / 10cm</div>
+                        </div>
+                        <div className="versus-vs">vs</div>
+                        <div className="versus-card">
+                          <div className="vc-label">A estimar — dolor {dolorDe(target.zona)}/10</div>
+                          <div className="vc-zona">{etiqueta(target.zona)}</div>
+                          <div className="vc-time">
+                            {estimadoPreview !== null ? `≈ ${Math.round(estimadoPreview)} min / 10cm` : "—"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="calib-scale">
+                        {ESCALA_COMPARACION.map((o) => (
+                          <button
+                            key={o.valor}
+                            type="button"
+                            className={comparacionElegida === o.valor ? "picked" : ""}
+                            onClick={() => setComparacionElegida(o.valor)}
+                          >
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="calib-actions">
+                        <button type="button" onClick={confirmarComparacion} disabled={comparacionElegida === null}>
+                          Confirmar y seguir
+                        </button>
+                        <button type="button" className="btn-text" onClick={() => abrirFormReal(target.zona)}>
+                          o cargar un trabajo real de {etiqueta(target.zona)} en vez de comparar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {edicion.etapa === "resumen" && (
+                <div className="calib-step calib-resumen">
+                  <div className="calib-step__eyebrow">Resumen</div>
+                  <h4>
+                    {edicion.zonas.filter((z) => z.estado !== "pendiente").length}/{QUIZ_ZONAS.length} zonas
+                    listas
+                  </h4>
+
+                  <div className="calib-resumen-list">
+                    {edicion.zonas.map((z) => (
+                      <div className="calib-resumen-row" key={z.zona}>
+                        <span className="calib-resumen-row__name">
+                          {etiqueta(z.zona)}
+                          <span className={`dolor-badge ${claseDolor(dolorDe(z.zona))}`}>
+                            dolor {dolorDe(z.zona)}/10
+                          </span>
+                        </span>
+                        <span className={`origen-chip ${z.estado}`}>
+                          {z.estado === "medido" ? "Medida" : z.estado === "estimado" ? "Estimada" : "Pendiente"}
+                        </span>
+                        <span className="calib-resumen-row__min">
+                          {z.minutos !== null ? `${Math.round(z.minutos)} min` : "—"}
+                        </span>
+                        <button type="button" className="btn-link-chico" onClick={() => abrirFormReal(z.zona)}>
+                          {z.estado === "pendiente" ? "Cargar" : "Corregir"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="calib-actions">
+                    {edicion.zonas.some((z) => z.estado === "pendiente") ? (
+                      <button type="button" onClick={() => avanzar(edicion.zonas)}>
+                        Seguir calibrando
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => guardar()} disabled={guardando}>
+                        {guardando ? "Guardando…" : "Guardar estilo"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="quiz-form__acciones">
-            <button type="button" onClick={guardar} disabled={guardando}>
-              {guardando ? "Guardando…" : "Guardar estilo"}
-            </button>
-            <button
-              type="button"
-              className="btn-secundario"
-              onClick={() => {
-                setEdicion(null);
-                setVarianteEdicion(null);
-              }}
-            >
-              Cancelar
-            </button>
-          </div>
-
-          {/* Variantes: SOLO si el tatuador siente que algo (color, sombreado,
-              lo que sea) le cambia mucho el tiempo en este estilo específico.
-              Nunca se le impone una lista — él decide si aplica y cómo se llama. */}
           {estiloGuardado && (
             <div className="quiz-variantes">
               <div className="quiz-variantes__head">
                 <h4>Variantes de este estilo (opcional)</h4>
                 <p className="disclaimer">
-                  ¿Hay algo —el color, el sombreado, lo que sea— que a VOS te cambie bastante
-                  cuánto tardás en {etiqueta(edicion.estilo)}? Declaralo con el nombre que
-                  quieras; si no aplica, no agregues nada.
+                  ¿Hay algo —el color, el sombreado, lo que sea— que a VOS te cambie bastante cuánto
+                  tardás en {etiqueta(edicion.estilo)}? Declaralo con el nombre que quieras; si no
+                  aplica, no agregues nada.
                 </p>
               </div>
 
@@ -682,11 +922,7 @@ export function QuizCalibracion({ slug, token }: Props) {
                         <button type="button" onClick={() => editarVariante(v)}>
                           Editar
                         </button>
-                        <button
-                          type="button"
-                          className="btn-quitar"
-                          onClick={() => quitarVariante(v.id)}
-                        >
+                        <button type="button" className="btn-quitar" onClick={() => quitarVariante(v.id)}>
                           Quitar
                         </button>
                       </div>
@@ -709,9 +945,7 @@ export function QuizCalibracion({ slug, token }: Props) {
                       type="text"
                       placeholder='ej. "Con color", "Solo línea"…'
                       value={varianteEdicion.nombre}
-                      onChange={(e) =>
-                        setVarianteEdicion({ ...varianteEdicion, nombre: e.target.value })
-                      }
+                      onChange={(e) => setVarianteEdicion({ ...varianteEdicion, nombre: e.target.value })}
                     />
                   </label>
 
@@ -723,10 +957,7 @@ export function QuizCalibracion({ slug, token }: Props) {
                           <div className="quiz-zona__fila">
                             <div className="quiz-zona__label">
                               <span>{etiqueta(zona)}</span>
-                              <span
-                                className={`dolor-badge ${claseDolor(dolor)}`}
-                                title="Nivel de dolor"
-                              >
+                              <span className={`dolor-badge ${claseDolor(dolor)}`} title="Nivel de dolor">
                                 dolor {dolor}/10
                               </span>
                             </div>
@@ -754,18 +985,10 @@ export function QuizCalibracion({ slug, token }: Props) {
                   </div>
 
                   <div className="quiz-form__acciones">
-                    <button
-                      type="button"
-                      onClick={guardarVarianteActual}
-                      disabled={guardandoVariante}
-                    >
+                    <button type="button" onClick={guardarVarianteActual} disabled={guardandoVariante}>
                       {guardandoVariante ? "Guardando…" : "Guardar variante"}
                     </button>
-                    <button
-                      type="button"
-                      className="btn-secundario"
-                      onClick={() => setVarianteEdicion(null)}
-                    >
+                    <button type="button" className="btn-secundario" onClick={() => setVarianteEdicion(null)}>
                       Cancelar
                     </button>
                   </div>

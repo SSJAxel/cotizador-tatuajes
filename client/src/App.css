@@ -1033,6 +1033,371 @@
   display: block;
   margin: 0.75rem 0;
 }
+.estilo-card__origen {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--color-muted-foreground);
+  margin: 0.4rem 0 0;
+}
+.origen-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.origen-dot.medido {
+  background: var(--color-success);
+}
+.origen-dot.estimado {
+  background: #b4521f;
+}
+
+/* ---------- Workspace de calibración (rail + etapa activa) ---------- */
+.calib-workspace {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 1.25rem;
+  align-items: start;
+  margin: 1.25rem 0;
+}
+@media (max-width: 760px) {
+  .calib-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+.calib-rail {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  position: sticky;
+  top: 1rem;
+}
+@media (max-width: 760px) {
+  .calib-rail {
+    position: static;
+  }
+}
+.calib-dial {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px dashed var(--color-border);
+}
+.calib-dial__ring {
+  flex-shrink: 0;
+}
+.calib-dial__ring circle {
+  transition: stroke-dashoffset 0.35s var(--ease-out);
+}
+.calib-dial__count {
+  font-family: var(--font-sans);
+}
+.calib-dial__count span {
+  display: block;
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.calib-dial__count small {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+.calib-zona-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.calib-zona-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.5rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--color-foreground);
+  transition: background 0.15s var(--ease-out);
+}
+.calib-zona-row:hover {
+  background: var(--color-surface-raised);
+}
+.calib-zona-row.current {
+  background: rgba(46, 43, 255, 0.08);
+  outline: 1px solid rgba(46, 43, 255, 0.25);
+}
+.calib-zona-row__name {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.calib-zona-row__min {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted-foreground);
+}
+.calib-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
+}
+.calib-status-dot.medido {
+  background: var(--color-success);
+}
+.calib-status-dot.estimado {
+  background: #b4521f;
+}
+
+.calib-stage {
+  background: var(--color-background);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  min-height: 320px;
+}
+.calib-step {
+  max-width: 560px;
+  animation: calib-rise 0.25s var(--ease-out);
+}
+@keyframes calib-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calib-step {
+    animation: none;
+  }
+}
+.calib-step__eyebrow {
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+.calib-step h4 {
+  font-family: var(--font-heading);
+  margin: 0 0 0.35rem;
+  font-size: 1.15rem;
+}
+.calib-real-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+.calib-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.calib-field--full {
+  grid-column: 1 / -1;
+}
+.calib-field span:first-child {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+.calib-field select {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  font: inherit;
+}
+.calib-field-input {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+}
+.calib-field-input input {
+  border: none;
+  background: transparent;
+  outline: none;
+  width: 100%;
+  font: inherit;
+  -moz-appearance: textfield;
+}
+.calib-field-input input::-webkit-outer-spin-button,
+.calib-field-input input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.calib-field-input span {
+  font-size: 0.78rem;
+  color: var(--color-muted-foreground);
+  white-space: nowrap;
+}
+.calib-time-pair {
+  display: flex;
+  gap: 0.5rem;
+}
+.calib-time-pair .calib-field-input {
+  flex: 1;
+}
+.calib-actions {
+  margin-top: 1.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.btn-text {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-muted-foreground);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.calib-versus {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+.versus-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 0.85rem;
+}
+.versus-card.known {
+  border-color: var(--color-success);
+  background: var(--color-success-bg);
+}
+.vc-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+  margin-bottom: 0.25rem;
+}
+.vc-zona {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1rem;
+}
+.vc-time {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted-foreground);
+}
+.versus-card.known .vc-time {
+  color: var(--color-success);
+  font-weight: 700;
+}
+.versus-vs {
+  font-family: var(--font-heading);
+  color: var(--color-border-strong);
+  font-size: 1.2rem;
+  text-align: center;
+}
+.calib-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+.calib-scale button {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 0.6rem 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--color-foreground);
+  cursor: pointer;
+  transition: all 0.15s var(--ease-out);
+}
+.calib-scale button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.calib-scale button.picked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--color-on-primary);
+}
+
+.calib-resumen-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 1rem 0;
+}
+.calib-resumen-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.calib-resumen-row__name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.calib-resumen-row__min {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted-foreground);
+}
+.origen-chip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.origen-chip.medido {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+.origen-chip.estimado {
+  background: rgba(180, 82, 31, 0.12);
+  color: #b4521f;
+}
+.origen-chip.pendiente {
+  background: var(--color-surface-raised);
+  color: var(--color-muted-foreground);
+}
+
 .quiz-zonas {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));

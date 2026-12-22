@@ -143,6 +143,8 @@ export function fotoEstilo(slug: string): string {
   return `/estilos/${slug}.jpg`;
 }
 
+export type OrigenTiempo = "medido" | "estimado";
+
 export interface TiempoZona {
   zona: string;
   minutos: number;
@@ -153,6 +155,11 @@ export interface TiempoZona {
    * genérico del sistema.
    */
   tamanoCm?: number;
+  /**
+   * "medido" = de un trabajo real que cargó. "estimado" = derivado por
+   * comparación relativa contra otra zona ya medida. Ver QuizCalibracion.
+   */
+  origen?: OrigenTiempo;
 }
 
 /**

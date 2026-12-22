@@ -80,6 +80,9 @@ export const ZONAS_VALIDAS = [
   "esternon",
 ] as const;
 
+export const ORIGENES_VALIDOS = ["medido", "estimado"] as const;
+export type OrigenTiempo = (typeof ORIGENES_VALIDOS)[number];
+
 export interface TiempoZona {
   zona: string;
   minutos: number;
@@ -90,6 +93,12 @@ export interface TiempoZona {
    * tamaño, en vez de que el sistema le imponga un exponente genérico.
    */
   tamanoCm?: number;
+  /**
+   * "medido" (de un trabajo real que el tatuador cargó) o "estimado"
+   * (derivado por comparación relativa contra otra zona ya medida). Default
+   * "medido" si no se manda — mantiene compatibilidad con cargas directas.
+   */
+  origen?: OrigenTiempo;
 }
 
 /**
@@ -127,6 +136,9 @@ function validarTiempos(tiempos: TiempoZona[]): void {
     if (!Number.isInteger(tamanoCm) || tamanoCm <= 0) {
       throw new Error(`El tamaño de referencia de "${t.zona}" tiene que ser un entero mayor a 0.`);
     }
+    if (t.origen && !(ORIGENES_VALIDOS as readonly string[]).includes(t.origen)) {
+      throw new Error(`Origen inválido para "${t.zona}": tiene que ser "medido" o "estimado".`);
+    }
   }
 }
 
@@ -151,7 +163,12 @@ export async function cargarCalibracion(slug: string): Promise<CalibracionEstilo
     estilo: e.estilo,
     nivel: e.nivel as Nivel,
     tecnicas: e.tecnicas,
-    tiempos: e.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm })),
+    tiempos: e.tiempos.map((t) => ({
+      zona: t.zona,
+      minutos: t.minutos,
+      tamanoCm: t.tamanoCm,
+      origen: t.origen as OrigenTiempo,
+    })),
     variantes: e.variantes.map((v) => ({
       id: v.id,
       nombre: v.nombre,
@@ -217,6 +234,7 @@ export async function guardarCalibracionEstilo(
           zona: t.zona,
           tamanoCm: t.tamanoCm ?? 10,
           minutos: t.minutos,
+          origen: t.origen ?? "medido",
         })),
       });
     }

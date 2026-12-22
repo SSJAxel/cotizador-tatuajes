@@ -93,6 +93,11 @@ model TiempoEstiloZona {
   zona           String
   tamanoCm       Int    @default(10)
   minutos        Int
+  // "medido" = de un trabajo real que el tatuador cargó; "estimado" = derivado
+  // por comparación relativa contra otra zona ya medida (ver quizCalibracion.ts).
+  // Default "medido" también para la calibración vieja por abstracción directa,
+  // para no re-etiquetar retroactivamente datos ya en uso como "menos confiables".
+  origen         String @default("medido")
 
   @@unique([estiloTenantId, zona, tamanoCm])
 }

@@ -96,7 +96,15 @@ export function ResetPasswordPage() {
             required
           />
         </label>
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <>
+            <p className="error">{error}</p>
+            <p className="disclaimer">
+              Si el link venció o ya se usó, pedí uno nuevo desde "¿Olvidaste tu contraseña?" en la
+              pantalla de Configuración.
+            </p>
+          </>
+        )}
         <button type="submit" disabled={cargando}>
           {cargando ? "Guardando..." : "Restablecer contraseña"}
         </button>

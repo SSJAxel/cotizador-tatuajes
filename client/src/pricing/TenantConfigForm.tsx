@@ -119,8 +119,12 @@ const SECCIONES: { id: Seccion; label: string }[] = [
   { id: "ayuda", label: "Manual" },
 ];
 
+/** Mensaje de red genérico: nunca mencionar URLs ni infraestructura, ni al
+ *  tatuador ni al cliente final — no es algo que puedan "arreglar" ellos. */
+const ERROR_CONEXION = "No pudimos conectar. Probá de nuevo en un minuto.";
+
 export function TenantConfigForm() {
-  const [slug, setSlug] = useState("demo");
+  const [slug, setSlug] = useState("");
   const [modo, setModo] = useState<Modo>("elegir_slug");
   const [seccion, setSeccion] = useState<Seccion>("estudio");
   const [password, setPassword] = useState("");
@@ -129,6 +133,12 @@ export function TenantConfigForm() {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+
+  // Helper "derivar la tarifa de un trabajo real" — no se guarda tal cual,
+  // solo sirve para calcular tarifaHoraria sin que el tatuador tenga que
+  // inventar un $/hora de memoria.
+  const [horasReferencia, setHorasReferencia] = useState("");
+  const [precioReferencia, setPrecioReferencia] = useState("");
 
   const [emailCuenta, setEmailCuenta] = useState("");
   const [passwordActual, setPasswordActual] = useState("");
@@ -184,7 +194,7 @@ export function TenantConfigForm() {
       setPassword("");
       setModo(res.ok ? "login" : "registro");
     } catch {
-      setError("No se pudo conectar con el servidor. ¿Está corriendo en " + API_URL + "?");
+      setError(ERROR_CONEXION);
     } finally {
       setCargando(false);
     }
@@ -299,7 +309,7 @@ export function TenantConfigForm() {
       if (!res.ok) throw new Error(data.error ?? "No se pudo pedir la recuperación.");
       setMensaje(data.mensaje as string);
     } catch {
-      setError("No se pudo conectar con el servidor. ¿Está corriendo en " + API_URL + "?");
+      setError(ERROR_CONEXION);
     } finally {
       setCargando(false);
     }
@@ -362,6 +372,17 @@ export function TenantConfigForm() {
 
   const esAuth = modo !== "editar";
 
+  const horasRefNum = Number(horasReferencia);
+  const precioRefNum = Number(precioReferencia);
+  const tarifaDerivada =
+    horasRefNum > 0 && precioRefNum > 0 ? precioRefNum / horasRefNum : null;
+
+  function calcularEjemplo(horas: number): number {
+    if (!config) return 0;
+    const subtotal = config.tarifaHoraria * horas + config.fijoPreparacion;
+    return Math.max(config.minimoEstudio, subtotal);
+  }
+
   if (restaurando) {
     return (
       <div className="tenant-config">
@@ -388,11 +409,20 @@ export function TenantConfigForm() {
         <div className="auth-card">
           {modo === "elegir_slug" && (
             <div className="slug-picker">
+              <p className="disclaimer">
+                Elegí el nombre corto de tu estudio — va a ser parte del link que le mandás a tus
+                clientes para cotizar, ej. <strong>capicotizador.com/lusitattoo</strong>.
+              </p>
               <label>
-                Slug del tenant
-                <input value={slug} onChange={(e) => setSlug(e.target.value)} />
+                Nombre corto de tu estudio
+                <input
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="ej. lusitattoo"
+                  autoFocus
+                />
               </label>
-              <button type="button" onClick={buscarSlug} disabled={cargando}>
+              <button type="button" onClick={buscarSlug} disabled={cargando || !slug.trim()}>
                 Continuar
               </button>
             </div>
@@ -442,6 +472,10 @@ export function TenantConfigForm() {
               <button type="button" onClick={pedirRecuperacion} disabled={cargando}>
                 {cargando ? "Enviando..." : "Enviar link de recuperación"}
               </button>
+              <p className="disclaimer">
+                Si no te llega nada en unos minutos (revisá también spam), puede ser que todavía no
+                cargaste un email — se carga desde adentro, en la pestaña <strong>Cuenta</strong>.
+              </p>
               <div className="auth-card__links">
                 <button type="button" onClick={() => setModo("login")}>
                   Volver
@@ -549,6 +583,52 @@ export function TenantConfigForm() {
                   El precio se calcula por <strong>horas × tarifa horaria</strong>, no por tamaño.
                   El fijo de preparación (limpieza + stencil) se suma aparte a cualquier tatuaje.
                 </p>
+
+                <div className="tarifa-helper">
+                  <p className="tarifa-helper__titulo">
+                    ¿No sabés tu tarifa por hora de memoria? Calculala de un trabajo real
+                  </p>
+                  <div className="field-grid field-grid--compacto">
+                    <label>
+                      Ese trabajo, ¿cuántas horas te llevó?
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="ej. 3"
+                        value={horasReferencia}
+                        onChange={(e) => setHorasReferencia(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      ¿Cuánto cobraste por eso? ({config.moneda})
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        placeholder="ej. 75000"
+                        value={precioReferencia}
+                        onChange={(e) => setPrecioReferencia(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  {tarifaDerivada !== null && (
+                    <p className="tarifa-helper__resultado">
+                      Eso es ≈{" "}
+                      <strong>
+                        {config.moneda} {tarifaDerivada.toLocaleString("es-AR", { maximumFractionDigits: 0 })}/hora
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn-link-chico"
+                        onClick={() => setConfig({ ...config, tarifaHoraria: Math.round(tarifaDerivada) })}
+                      >
+                        Usar este valor
+                      </button>
+                    </p>
+                  )}
+                </div>
+
                 <div className="field-grid">
                   <label>
                     Tarifa horaria ({config.moneda}/hora)
@@ -586,6 +666,30 @@ export function TenantConfigForm() {
                       }
                     />
                   </label>
+                </div>
+
+                <div className="tarifa-ejemplo">
+                  <p className="card__hint">Con estos números, así te queda un ejemplo real:</p>
+                  <ul className="tarifa-ejemplo__lista">
+                    <li>
+                      <span>Trabajo de 1 hora</span>
+                      <span>
+                        {config.moneda} {calcularEjemplo(1).toLocaleString("es-AR")}
+                      </span>
+                    </li>
+                    <li>
+                      <span>Trabajo de 3 horas</span>
+                      <span>
+                        {config.moneda} {calcularEjemplo(3).toLocaleString("es-AR")}
+                      </span>
+                    </li>
+                  </ul>
+                  {config.minimoEstudio > config.tarifaHoraria + config.fijoPreparacion && (
+                    <p className="tarifa-ejemplo__aviso">
+                      Tu mínimo de estudio es más alto que una hora de trabajo — todo lo que dure
+                      menos de eso te va a cobrar siempre el mínimo, no el cálculo por hora.
+                    </p>
+                  )}
                 </div>
               </section>
 

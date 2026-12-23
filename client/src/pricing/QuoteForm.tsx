@@ -17,7 +17,8 @@ export function QuoteForm() {
   const [cargando, setCargando] = useState(false);
   const [mostrarVista3D, setMostrarVista3D] = useState(false);
   const [precioAnim, setPrecioAnim] = useState(0);
-  const [envioEstado, setEnvioEstado] = useState<"idle" | "copiado" | "enviado">("idle");
+  const [envioEstado, setEnvioEstado] = useState<"idle" | "copiado" | "enviado" | "fallo">("idle");
+  const [textoEnvio, setTextoEnvio] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`${API_URL}/tenants/${TENANT_SLUG}/options`)
@@ -38,7 +39,7 @@ export function QuoteForm() {
           });
         }
       })
-      .catch((err) => setConfigError((err as Error).message));
+      .catch(() => setConfigError("No pudimos cargar el cotizador en este momento."));
   }, []);
 
   function cambiarEstilo(estilo: string) {
@@ -120,7 +121,7 @@ export function QuoteForm() {
 
       setResultado(data as QuoteResult);
     } catch {
-      setError("No se pudo conectar con el servidor. ¿Está corriendo en " + API_URL + "?");
+      setError("No pudimos calcular el precio. Probá de nuevo en un minuto.");
     } finally {
       setCargando(false);
     }
@@ -141,7 +142,7 @@ export function QuoteForm() {
           <h1>No pudimos cargar el cotizador.</h1>
           <p className="state-screen__msg">{configError}</p>
           <p className="state-screen__hint">
-            Verificá que el servidor esté corriendo en <code>{API_URL}</code>.
+            Probá de nuevo en un minuto, o pedile el precio directo al estudio mientras tanto.
           </p>
           <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
             Reintentar
@@ -225,7 +226,11 @@ export function QuoteForm() {
       await navigator.clipboard.writeText(texto);
       setEnvioEstado("copiado");
     } catch {
-      setEnvioEstado("idle");
+      // Ni share ni clipboard disponibles (navegador viejo, permisos, contexto
+      // no-seguro) — dejamos el texto a la vista para copiar a mano en vez de
+      // volver a "idle" como si nada hubiese pasado.
+      setTextoEnvio(texto);
+      setEnvioEstado("fallo");
     }
   }
 
@@ -363,8 +368,18 @@ export function QuoteForm() {
               >
                 {envioEstado === "enviado" && "¡Enviado!"}
                 {envioEstado === "copiado" && "Copiado — pegalo en el chat"}
+                {envioEstado === "fallo" && "No se pudo copiar — copialo abajo"}
                 {envioEstado === "idle" && "Enviar cotización al tatuador"}
               </button>
+              {envioEstado === "fallo" && textoEnvio && (
+                <textarea
+                  className="quote-summary-copiar-manual"
+                  readOnly
+                  value={textoEnvio}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label="Texto de la cotización para copiar a mano"
+                />
+              )}
               <details className="quote-breakdown">
                 <summary>Ver desglose</summary>
                 <ul>

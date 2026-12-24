@@ -1,5 +1,5 @@
 import { prisma } from "../db.js";
-import type { QuoteInput, ResultadoCalculo } from "./types.js";
+import type { QuoteRequestBody, ResultadoCalculo } from "./types.js";
 
 export const ESTADOS_FEEDBACK = ["sin_revisar", "correcta", "incorrecta"] as const;
 export type EstadoFeedback = (typeof ESTADOS_FEEDBACK)[number];
@@ -27,6 +27,11 @@ export interface CotizacionResumen {
   estadoFeedback: EstadoFeedback;
   comentarioTatuador: string | null;
   createdAt: string;
+  /** Lead real del cliente — quién pidió esta cotización. */
+  clienteNombre: string;
+  clienteEmail: string;
+  clienteTelefono: string;
+  clienteInstagram: string;
 }
 
 function aResumen(c: {
@@ -39,6 +44,10 @@ function aResumen(c: {
   estadoFeedback: string;
   comentarioTatuador: string | null;
   createdAt: Date;
+  clienteNombre: string;
+  clienteEmail: string;
+  clienteTelefono: string;
+  clienteInstagram: string;
 }): CotizacionResumen {
   return {
     codigo: c.codigo,
@@ -50,6 +59,10 @@ function aResumen(c: {
     estadoFeedback: c.estadoFeedback as EstadoFeedback,
     comentarioTatuador: c.comentarioTatuador,
     createdAt: c.createdAt.toISOString(),
+    clienteNombre: c.clienteNombre,
+    clienteEmail: c.clienteEmail,
+    clienteTelefono: c.clienteTelefono,
+    clienteInstagram: c.clienteInstagram,
   };
 }
 
@@ -60,7 +73,7 @@ function aResumen(c: {
  */
 export async function crearCotizacion(
   slug: string,
-  input: QuoteInput,
+  input: QuoteRequestBody,
   resultado: ResultadoCalculo,
 ): Promise<string | null> {
   const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
@@ -93,6 +106,10 @@ export async function crearCotizacion(
           aplicoMinimo: resultado.desglose.aplicoMinimo,
           escalaDerivada: resultado.desglose.escalaDerivada,
           precioEstimado: resultado.precioEstimado,
+          clienteNombre: input.clienteNombre.trim(),
+          clienteEmail: input.clienteEmail.trim(),
+          clienteTelefono: input.clienteTelefono.trim(),
+          clienteInstagram: input.clienteInstagram.trim(),
         },
       });
       return codigo;
@@ -164,4 +181,22 @@ export async function actualizarFeedback(
     },
   });
   return aResumen(actualizada);
+}
+
+/**
+ * Borra una cotización por código — sin importar su estado de feedback
+ * (sin revisar, acertada o para ajustar): el tatuador puede querer sacar
+ * una de prueba o una que ya no le sirve, en cualquier estado. Siempre
+ * acotado al tenant dueño. Devuelve `false` si el código no existe para
+ * este tenant (nada que borrar).
+ */
+export async function borrarCotizacion(slug: string, codigo: string): Promise<boolean> {
+  const cotizacion = await prisma.cotizacion.findFirst({
+    where: { codigo: codigo.toUpperCase(), tenant: { slug } },
+    select: { id: true },
+  });
+  if (!cotizacion) return false;
+
+  await prisma.cotizacion.delete({ where: { id: cotizacion.id } });
+  return true;
 }

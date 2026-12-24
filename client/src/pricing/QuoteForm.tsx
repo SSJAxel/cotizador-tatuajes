@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { ETIQUETAS } from "./fixtures";
 import { TECNICAS, fotoEstilo } from "./quizData";
-import type { QuoteInput, QuoteResult, TenantPublicOptions } from "./types";
+import type { QuoteRequestBody, QuoteResult, TenantPublicOptions } from "./types";
 import { Preview3D } from "../preview3d/Preview3D";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
@@ -43,7 +43,7 @@ function FotoEstiloResultado({ estilo, foto }: { estilo: string; foto?: string |
 export function QuoteForm() {
   const [config, setConfig] = useState<TenantPublicOptions | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [input, setInput] = useState<QuoteInput | null>(null);
+  const [input, setInput] = useState<QuoteRequestBody | null>(null);
   const [resultado, setResultado] = useState<QuoteResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -68,6 +68,11 @@ export function QuoteForm() {
             zona: primerEstilo.zonas[0],
             tamanoCm: 10,
             varianteId: primerEstilo.variantes[0]?.id,
+            clienteNombre: "",
+            clienteEmail: "",
+            clienteTelefono: "",
+            clienteInstagram: "",
+            sitioWeb: "",
           });
         }
       })
@@ -78,13 +83,17 @@ export function QuoteForm() {
     if (!config) return;
     const estiloCfg = config.estilos.find((e) => e.estilo === estilo);
     if (!estiloCfg) return;
-    setInput((prev) => ({
-      estilo,
-      zona: estiloCfg.zonas[0],
-      tamanoCm: prev?.tamanoCm ?? 10,
-      varianteId: estiloCfg.variantes[0]?.id,
-      tecnica: undefined,
-    }));
+    setInput((prev) =>
+      prev
+        ? {
+            ...prev,
+            estilo,
+            zona: estiloCfg.zonas[0],
+            varianteId: estiloCfg.variantes[0]?.id,
+            tecnica: undefined,
+          }
+        : prev,
+    );
   }
 
   // Reveal al entrar en viewport. Se re-corre cuando ya hay config (el
@@ -160,7 +169,7 @@ export function QuoteForm() {
     }
   }
 
-  function actualizar<K extends keyof QuoteInput>(campo: K, valor: QuoteInput[K]) {
+  function actualizar<K extends keyof QuoteRequestBody>(campo: K, valor: QuoteRequestBody[K]) {
     setInput((prev) => (prev ? { ...prev, [campo]: valor } : prev));
   }
 
@@ -380,6 +389,74 @@ export function QuoteForm() {
                 value={input.tamanoCm}
                 onChange={(e) => actualizar("tamanoCm", Number(e.target.value))}
                 required
+              />
+            </label>
+
+            <div className="quote-form-divisor">
+              <span>Tus datos, para que el tatuador te pueda contactar</span>
+            </div>
+
+            <label>
+              Nombre completo
+              <input
+                type="text"
+                autoComplete="off"
+                value={input.clienteNombre}
+                onChange={(e) => actualizar("clienteNombre", e.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Email
+              <input
+                type="email"
+                autoComplete="off"
+                placeholder="tu@email.com"
+                value={input.clienteEmail}
+                onChange={(e) => actualizar("clienteEmail", e.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Teléfono
+              <input
+                type="tel"
+                autoComplete="off"
+                placeholder="11 2345 6789"
+                value={input.clienteTelefono}
+                onChange={(e) => actualizar("clienteTelefono", e.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Instagram
+              <input
+                type="text"
+                autoComplete="off"
+                placeholder="@tu_usuario"
+                value={input.clienteInstagram}
+                onChange={(e) => actualizar("clienteInstagram", e.target.value)}
+                required
+              />
+            </label>
+
+            {/* Honeypot: invisible para una persona real. Un bot que auto-
+                completa todos los inputs de un form suele llenarlo igual —
+                si llega con contenido, el servidor lo rechaza sin guardar
+                nada. No usamos display:none (algunos bots lo detectan y lo
+                saltean) sino que lo sacamos de la vista y del tab order. */}
+            <label className="quote-honeypot" aria-hidden="true">
+              Dejar vacío
+              <input
+                type="text"
+                name="website"
+                autoComplete="off"
+                tabIndex={-1}
+                value={input.sitioWeb ?? ""}
+                onChange={(e) => actualizar("sitioWeb", e.target.value)}
               />
             </label>
 

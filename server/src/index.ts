@@ -13,6 +13,7 @@ import { enviarMailResetPassword } from "./mailer.js";
 import { calcularCotizacion } from "./pricing/calculate.js";
 import {
   actualizarFeedback,
+  borrarCotizacion,
   buscarCotizacion,
   crearCotizacion,
   listarCotizaciones,
@@ -39,7 +40,7 @@ import {
   crearTokenResetPassword,
   resetearPasswordConToken,
 } from "./pricing/tenantConfig.js";
-import type { QuoteInput, TenantPricingConfig } from "./pricing/types.js";
+import type { QuoteRequestBody, TenantPricingConfig } from "./pricing/types.js";
 
 const SLUG_VALIDO = /^[a-z0-9-]{3,50}$/;
 const PASSWORD_MIN_LARGO = 8;
@@ -335,7 +336,33 @@ app.delete(
 );
 
 app.post("/tenants/:slug/quote", async (req, res) => {
-  const input = req.body as QuoteInput;
+  const input = req.body as QuoteRequestBody;
+
+  // Honeypot: invisible para una persona real; un bot que auto-completa
+  // todos los inputs del form suele llenarlo igual. Si llegó con
+  // contenido, cortamos ACÁ — antes de tocar la base de datos.
+  if (input.sitioWeb && input.sitioWeb.trim() !== "") {
+    res.status(400).json({ error: "No se pudo procesar la cotización." });
+    return;
+  }
+
+  // Sin datos de contacto reales no se calcula ni se guarda nada — es la
+  // barrera anti-bot principal (4 campos reales cuesta mucho más llenar
+  // que tirarle directo al endpoint) y de paso deja un lead real, no solo
+  // un código anónimo, para el tatuador.
+  if (
+    !input.clienteNombre?.trim() ||
+    !input.clienteEmail?.trim() ||
+    !input.clienteTelefono?.trim() ||
+    !input.clienteInstagram?.trim()
+  ) {
+    res.status(400).json({ error: "Completá tus datos de contacto para cotizar." });
+    return;
+  }
+  if (!EMAIL_VALIDO.test(input.clienteEmail.trim())) {
+    res.status(400).json({ error: "Ese email no parece válido." });
+    return;
+  }
 
   try {
     const parametros = await cargarParametrosTenant(req.params.slug);
@@ -417,6 +444,20 @@ app.put("/tenants/:slug/cotizaciones/:codigo", requireAuthDeTenant, async (req, 
       return;
     }
     res.json(actualizada);
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+// Borra una cotización por código — en cualquier estado de feedback.
+app.delete("/tenants/:slug/cotizaciones/:codigo", requireAuthDeTenant, async (req, res) => {
+  try {
+    const borrada = await borrarCotizacion(req.params.slug, req.params.codigo);
+    if (!borrada) {
+      res.status(404).json({ error: `No existe ninguna cotización con el código "${req.params.codigo}".` });
+      return;
+    }
+    res.status(204).end();
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }

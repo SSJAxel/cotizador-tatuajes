@@ -88,6 +88,34 @@ export interface QuoteInput {
   tecnica?: string;
 }
 
+/**
+ * Datos de contacto del cliente final — obligatorios: sin esto el servidor
+ * ni calcula ni guarda nada (ver POST /quote en index.ts). Filtro anti-bot
+ * liviano (4 campos reales cuesta mucho más llenar que tirarle directo al
+ * endpoint) + lead real para el tatuador, no solo un código anónimo.
+ */
+export interface ContactoCliente {
+  clienteNombre: string;
+  clienteEmail: string;
+  clienteTelefono: string;
+  clienteInstagram: string;
+}
+
+/**
+ * Body real que manda el formulario público — separado de `QuoteInput`
+ * (que sigue siendo solo lo que necesita el motor de precio puro en
+ * calculate.ts) para no ensuciar ese tipo con campos de contacto que no
+ * le importan al cálculo.
+ */
+export interface QuoteRequestBody extends QuoteInput, ContactoCliente {
+  /**
+   * Campo honeypot: invisible para una persona real, los bots que auto-
+   * completan todos los inputs de un form suelen llenarlo igual. Si llega
+   * con contenido, se rechaza la cotización sin guardar nada.
+   */
+  sitioWeb?: string;
+}
+
 export interface AuthResponse {
   token: string;
 }

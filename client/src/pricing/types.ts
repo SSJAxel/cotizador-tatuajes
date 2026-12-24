@@ -52,6 +52,23 @@ export interface QuoteInput {
   tecnica?: string;
 }
 
+/**
+ * Datos de contacto obligatorios para que la cotización se calcule y se
+ * guarde — filtro anti-bot liviano + lead real para el tatuador.
+ */
+export interface ContactoCliente {
+  clienteNombre: string;
+  clienteEmail: string;
+  clienteTelefono: string;
+  clienteInstagram: string;
+}
+
+/** Body real que se manda a POST /quote — QuoteInput + contacto + honeypot. */
+export interface QuoteRequestBody extends QuoteInput, ContactoCliente {
+  /** Honeypot: invisible para una persona real, se rechaza si llega con contenido. */
+  sitioWeb?: string;
+}
+
 export interface AuthResponse {
   token: string;
 }
@@ -91,4 +108,8 @@ export interface CotizacionResumen {
   estadoFeedback: EstadoFeedback;
   comentarioTatuador: string | null;
   createdAt: string;
+  clienteNombre: string;
+  clienteEmail: string;
+  clienteTelefono: string;
+  clienteInstagram: string;
 }

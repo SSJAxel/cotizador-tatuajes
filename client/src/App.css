@@ -272,6 +272,31 @@
   gap: var(--space-4);
 }
 
+.quote-form-divisor {
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--line-strong);
+}
+.quote-form-divisor span {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* Honeypot anti-bot: fuera de la vista y del tab order, nunca display:none
+   (algunos bots lo detectan y lo saltean igual). */
+.quote-honeypot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .quote-form-fields label {
   display: flex;
   flex-direction: column;
@@ -1643,12 +1668,17 @@
   gap: 0.75rem;
   margin-top: 0.5rem;
 }
-.btn-secundario {
+/* button[type="button"] repetido a propósito: iguala la especificidad de
+   la regla base ".tenant-config button[type=\"button\"]" de más arriba —
+   sin el elemento "button" ahí también, esa regla le sigue ganando a estos
+   colores (le faltaba ese selector de tipo) y el botón queda siempre gris
+   sin importar qué color se le pida. */
+button.btn-secundario[type="button"] {
   background: transparent;
   color: var(--color-foreground);
   border: 1px solid var(--color-border-strong);
 }
-.btn-quitar {
+button.btn-quitar[type="button"] {
   background: transparent;
   color: var(--color-destructive);
   border: 1px solid var(--color-destructive);
@@ -2020,30 +2050,155 @@
 .panel-nav--chica {
   margin: 0 0 1.25rem;
 }
-.cotizacion-card__meta {
+
+/* Tarjetas de cotización propias (ya no reusan .estilo-card — el contenido
+   es distinto: meta de precio/código, nota, y 3 acciones en vez de 2). */
+.cotiz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 0.85rem;
+}
+.cotiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  transition: border-color 0.18s var(--ease-out);
+}
+.cotiz-card:hover {
+  border-color: var(--color-border-strong);
+}
+.cotiz-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cotiz-card__titulo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.cotiz-card__titulo h4 {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+.cotiz-card__zona {
+  color: var(--color-muted-foreground);
+  font-weight: 400;
+}
+.cotiz-card__estado {
+  align-self: flex-start;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+button.cotiz-card__borrar[type="button"] {
+  flex: none;
+  font-size: 0.78rem;
+  padding: 0.35rem 0.75rem;
+}
+.cotiz-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.5rem;
   font-size: 0.8rem;
   color: var(--color-muted-foreground);
-  margin: -0.4rem 0 0;
+  margin: 0;
 }
-.cotizacion-card__meta strong {
+.cotiz-card__meta strong {
   color: var(--color-foreground);
   letter-spacing: 0.06em;
 }
-.cotizacion-card__comentario {
-  display: block;
+.cotiz-card__meta span:not(:last-child)::after {
+  content: "·";
+  margin-left: 0.5rem;
+  color: var(--color-border-strong);
+}
+.cotiz-card__contacto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.6rem;
   font-size: 0.8rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+.cotiz-card__contacto strong {
+  color: var(--color-foreground);
+}
+.cotiz-card__contacto a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.cotiz-card__contacto a:hover {
+  text-decoration: underline;
+}
+.cotiz-card__nota {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   color: var(--color-muted-foreground);
 }
-.cotizacion-card__comentario textarea {
-  display: block;
-  width: 100%;
-  margin-top: 0.3rem;
-  font-family: inherit;
+.cotiz-card__nota textarea {
+  font-family: var(--font-sans);
   font-size: 0.85rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--color-foreground);
+  background: var(--color-background);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.75rem;
   resize: vertical;
+  transition: border-color 0.2s var(--ease-out);
 }
+.cotiz-card__nota textarea:hover {
+  border-color: var(--color-foreground);
+}
+.cotiz-card__nota textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.cotiz-card__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: auto;
+}
+.cotiz-card__acciones button[type="button"] {
+  flex: 1 1 auto;
+  font-size: 0.82rem;
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
+}
+button.btn-ok[type="button"] {
+  background: transparent;
+  color: var(--color-success);
+  border: 1px solid var(--color-success);
+}
+button.btn-ajustar[type="button"] {
+  background: transparent;
+  color: #b4521f;
+  border: 1px solid #b4521f;
+}
+
 .estado-sin_revisar {
-  background: var(--color-surface);
+  background: var(--color-surface-raised);
   color: var(--color-muted-foreground);
 }
 .estado-correcta {

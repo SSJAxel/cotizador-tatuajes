@@ -204,6 +204,18 @@ model Cotizacion {
   escalaDerivada  Boolean
   precioEstimado  Float
 
+  // Datos de contacto del cliente final — obligatorios a propósito: sin
+  // esto no se guarda la cotización (ver POST /quote en index.ts). Sirve
+  // doble: (1) filtro anti-bot liviano, completar 4 campos reales es mucho
+  // más trabajo que tirarle a un endpoint de precio; (2) lead real para el
+  // tatuador, no solo un código anónimo. Default "" solo para no romper
+  // filas viejas de ANTES de este campo en la migración — nunca se graba
+  // así desde la app (la validación lo exige en index.ts).
+  clienteNombre    String @default("")
+  clienteEmail     String @default("")
+  clienteTelefono  String @default("")
+  clienteInstagram String @default("")
+
   // "sin_revisar" | "correcta" | "incorrecta" — el tatuador la marca después
   // de ver cómo salió el trabajo real, para saber si su calibración midió bien.
   estadoFeedback     String    @default("sin_revisar")

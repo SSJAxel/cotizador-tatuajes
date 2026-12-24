@@ -33,36 +33,71 @@ function formatearFecha(iso: string): string {
   });
 }
 
+/** Link de Instagram a partir de lo que haya tipeado el cliente (con o sin @, con o sin URL). */
+function linkInstagram(valor: string): string {
+  const limpio = valor.trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//, "");
+  return `https://instagram.com/${limpio}`;
+}
+
 /** Una cotización guardada: su resumen + los controles para dejarle feedback. */
 function CotizacionCard({
   cotizacion,
   onFeedback,
+  onBorrar,
   guardando,
+  borrando,
 }: {
   cotizacion: CotizacionResumen;
   onFeedback: (codigo: string, estado: EstadoFeedback, comentario: string) => void;
+  onBorrar: (codigo: string) => void;
   guardando: boolean;
+  borrando: boolean;
 }) {
   const [comentario, setComentario] = useState(cotizacion.comentarioTatuador ?? "");
 
   return (
-    <div className="estilo-card cotizacion-card">
-      <div className="estilo-card__top">
-        <h4>
-          {ETIQUETAS[cotizacion.estilo] ?? cotizacion.estilo} · {ETIQUETAS[cotizacion.zona] ?? cotizacion.zona}
-        </h4>
-        <span className={`estilo-card__estado estado-${cotizacion.estadoFeedback}`}>
-          {ETIQUETA_ESTADO[cotizacion.estadoFeedback]}
-        </span>
+    <div className="cotiz-card">
+      <div className="cotiz-card__head">
+        <div className="cotiz-card__titulo">
+          <h4>
+            {ETIQUETAS[cotizacion.estilo] ?? cotizacion.estilo}
+            <span className="cotiz-card__zona"> · {ETIQUETAS[cotizacion.zona] ?? cotizacion.zona}</span>
+          </h4>
+          <span className={`cotiz-card__estado estado-${cotizacion.estadoFeedback}`}>
+            {ETIQUETA_ESTADO[cotizacion.estadoFeedback]}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn-quitar cotiz-card__borrar"
+          disabled={guardando || borrando}
+          onClick={() => onBorrar(cotizacion.codigo)}
+          title="Borrar esta cotización"
+        >
+          {borrando ? "Borrando…" : "Borrar"}
+        </button>
       </div>
 
-      <p className="cotizacion-card__meta">
-        <strong>{cotizacion.codigo}</strong> · {cotizacion.tamanoCm} cm
-        {cotizacion.varianteNombre ? ` · ${cotizacion.varianteNombre}` : ""} · ${" "}
-        {cotizacion.precioEstimado.toLocaleString("es-AR")} · {formatearFecha(cotizacion.createdAt)}
+      <p className="cotiz-card__meta">
+        <strong>{cotizacion.codigo}</strong>
+        <span>{cotizacion.tamanoCm} cm</span>
+        {cotizacion.varianteNombre && <span>{cotizacion.varianteNombre}</span>}
+        <span>
+          {cotizacion.precioEstimado.toLocaleString("es-AR", { style: "currency", currency: "ARS" }).replace("ARS", "$")}
+        </span>
+        <span>{formatearFecha(cotizacion.createdAt)}</span>
       </p>
 
-      <label className="cotizacion-card__comentario">
+      <div className="cotiz-card__contacto">
+        <strong>{cotizacion.clienteNombre}</strong>
+        <a href={`mailto:${cotizacion.clienteEmail}`}>{cotizacion.clienteEmail}</a>
+        <a href={`tel:${cotizacion.clienteTelefono}`}>{cotizacion.clienteTelefono}</a>
+        <a href={linkInstagram(cotizacion.clienteInstagram)} target="_blank" rel="noopener noreferrer">
+          {cotizacion.clienteInstagram}
+        </a>
+      </div>
+
+      <label className="cotiz-card__nota">
         Nota sobre esta cotización (opcional)
         <textarea
           rows={2}
@@ -72,19 +107,19 @@ function CotizacionCard({
         />
       </label>
 
-      <div className="estilo-card__acciones">
+      <div className="cotiz-card__acciones">
         <button
           type="button"
-          className="btn-secundario"
-          disabled={guardando}
+          className="btn-ok"
+          disabled={guardando || borrando}
           onClick={() => onFeedback(cotizacion.codigo, "correcta", comentario)}
         >
           Estuvo bien calculada
         </button>
         <button
           type="button"
-          className="btn-secundario"
-          disabled={guardando}
+          className="btn-ajustar"
+          disabled={guardando || borrando}
           onClick={() => onFeedback(cotizacion.codigo, "incorrecta", comentario)}
         >
           Hay que ajustar la calibración
@@ -106,6 +141,7 @@ export function Cotizaciones({ slug, token }: Props) {
   const [buscando, setBuscando] = useState(false);
 
   const [guardandoCodigo, setGuardandoCodigo] = useState<string | null>(null);
+  const [borrandoCodigo, setBorrandoCodigo] = useState<string | null>(null);
 
   async function cargarLista(f: Filtro) {
     setCargandoLista(true);
@@ -174,6 +210,27 @@ export function Cotizaciones({ slug, token }: Props) {
     }
   }
 
+  async function borrarCotizacion(codigo: string) {
+    setBorrandoCodigo(codigo);
+    setErrorLista(null);
+    try {
+      const res = await fetch(`${API_URL}/tenants/${slug}/cotizaciones/${codigo}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok && res.status !== 204) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? "No se pudo borrar la cotización.");
+      }
+      setLista((prev) => prev.filter((c) => c.codigo !== codigo));
+      setResultadoBusqueda((prev) => (prev?.codigo === codigo ? null : prev));
+    } catch (err) {
+      setErrorLista((err as Error).message);
+    } finally {
+      setBorrandoCodigo(null);
+    }
+  }
+
   return (
     <section className="cotizaciones">
       <header className="quiz-calibracion__head">
@@ -201,7 +258,9 @@ export function Cotizaciones({ slug, token }: Props) {
           <CotizacionCard
             cotizacion={resultadoBusqueda}
             onFeedback={dejarFeedback}
+            onBorrar={borrarCotizacion}
             guardando={guardandoCodigo === resultadoBusqueda.codigo}
+            borrando={borrandoCodigo === resultadoBusqueda.codigo}
           />
         </div>
       )}
@@ -227,13 +286,15 @@ export function Cotizaciones({ slug, token }: Props) {
         <p className="disclaimer">No hay cotizaciones {filtro !== "todas" ? "en este filtro" : "todavía"}.</p>
       )}
 
-      <div className="quiz-cards">
+      <div className="cotiz-grid">
         {lista.map((c) => (
           <CotizacionCard
             key={c.codigo}
             cotizacion={c}
             onFeedback={dejarFeedback}
+            onBorrar={borrarCotizacion}
             guardando={guardandoCodigo === c.codigo}
+            borrando={borrandoCodigo === c.codigo}
           />
         ))}
       </div>

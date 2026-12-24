@@ -1,5 +1,6 @@
 import { prisma } from "../db.js";
 import type { TiempoCalibrado } from "./calculate.js";
+import { ORIGENES_VALIDOS, type OrigenTiempo } from "./types.js";
 
 /**
  * Niveles de relación del tatuador con un estilo. El quiz es el mismo para
@@ -80,9 +81,6 @@ export const ZONAS_VALIDAS = [
   "esternon",
 ] as const;
 
-export const ORIGENES_VALIDOS = ["medido", "estimado"] as const;
-export type OrigenTiempo = (typeof ORIGENES_VALIDOS)[number];
-
 export interface TiempoZona {
   zona: string;
   minutos: number;
@@ -99,6 +97,8 @@ export interface TiempoZona {
    * "medido" si no se manda — mantiene compatibilidad con cargas directas.
    */
   origen?: OrigenTiempo;
+  /** Foto del trabajo real que generó este punto (data URL comprimido), si subió una. */
+  foto?: string;
 }
 
 /**
@@ -121,6 +121,9 @@ export interface CalibracionEstilo {
   tecnicas: string[];
   tiempos: TiempoZona[];
   variantes: VarianteCalibrada[];
+  /** Qué (zona, tamanoCm) tiene la foto destacada de este estilo, si eligió alguna. */
+  fotoDestacadaZona: string | null;
+  fotoDestacadaTamanoCm: number | null;
 }
 
 /** Valida zona, minutos y tamanoCm de una lista de tiempos (base o de una variante). */
@@ -168,12 +171,15 @@ export async function cargarCalibracion(slug: string): Promise<CalibracionEstilo
       minutos: t.minutos,
       tamanoCm: t.tamanoCm,
       origen: t.origen as OrigenTiempo,
+      foto: t.foto ?? undefined,
     })),
     variantes: e.variantes.map((v) => ({
       id: v.id,
       nombre: v.nombre,
       tiempos: v.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm })),
     })),
+    fotoDestacadaZona: e.fotoDestacadaZona,
+    fotoDestacadaTamanoCm: e.fotoDestacadaTamanoCm,
   }));
 }
 
@@ -235,6 +241,7 @@ export async function guardarCalibracionEstilo(
           tamanoCm: t.tamanoCm ?? 10,
           minutos: t.minutos,
           origen: t.origen ?? "medido",
+          foto: t.foto ?? null,
         })),
       });
     }
@@ -244,6 +251,47 @@ export async function guardarCalibracionEstilo(
   const guardado = calibracion?.find((c) => c.estilo === estilo);
   if (!guardado) throw new Error("No se pudo leer la calibración recién guardada.");
   return guardado;
+}
+
+/**
+ * Marca qué (zona, tamanoCm) tiene la foto que se destaca como la foto
+ * principal de un estilo — reemplaza la foto default en el panel y en la
+ * cotización pública. Pasar `zona: null` quita la destacada (vuelve a la
+ * default). Valida que esa combinación exista y tenga `foto` cargada.
+ */
+export async function marcarFotoDestacada(
+  slug: string,
+  estilo: string,
+  zona: string | null,
+  tamanoCm: number | null,
+): Promise<void> {
+  const ref = await buscarEstiloTenant(slug, estilo);
+  if (!ref) throw new Error(`No existe el estilo "${estilo}" calibrado para este tenant.`);
+
+  if (zona === null) {
+    await prisma.estiloTenant.update({
+      where: { id: ref.estiloTenantId },
+      data: { fotoDestacadaZona: null, fotoDestacadaTamanoCm: null },
+    });
+    return;
+  }
+
+  if (tamanoCm === null) {
+    throw new Error("Falta el tamaño de la foto a destacar.");
+  }
+
+  const punto = await prisma.tiempoEstiloZona.findUnique({
+    where: { estiloTenantId_zona_tamanoCm: { estiloTenantId: ref.estiloTenantId, zona, tamanoCm } },
+    select: { foto: true },
+  });
+  if (!punto || !punto.foto) {
+    throw new Error("Esa zona no tiene una foto cargada para destacar.");
+  }
+
+  await prisma.estiloTenant.update({
+    where: { id: ref.estiloTenantId },
+    data: { fotoDestacadaZona: zona, fotoDestacadaTamanoCm: tamanoCm },
+  });
 }
 
 /** Borra la calibración de un estilo (el tatuador dejó de hacerlo). Se lleva sus variantes. */
@@ -350,8 +398,20 @@ export async function resolverTiemposParaCotizar(
     if (!variante) {
       throw new Error(`La variante elegida no existe para el estilo "${estilo}".`);
     }
-    return variante.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm }));
+    // Las variantes no tienen el campo origen (siempre es un número directo
+    // del tatuador, sin el concepto medido/estimado) — se reporta "medido".
+    return variante.tiempos.map((t) => ({
+      zona: t.zona,
+      minutos: t.minutos,
+      tamanoCm: t.tamanoCm,
+      origen: "medido" as const,
+    }));
   }
 
-  return estiloTenant.tiempos.map((t) => ({ zona: t.zona, minutos: t.minutos, tamanoCm: t.tamanoCm }));
+  return estiloTenant.tiempos.map((t) => ({
+    zona: t.zona,
+    minutos: t.minutos,
+    tamanoCm: t.tamanoCm,
+    origen: (t.origen as OrigenTiempo) ?? "medido",
+  }));
 }

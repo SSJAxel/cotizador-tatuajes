@@ -30,6 +30,8 @@ export interface TenantPublicOptions {
     estilo: string;
     zonas: string[];
     variantes: { id: string; nombre: string }[];
+    /** Foto destacada de un trabajo real (data URL), si el tatuador eligió una. */
+    fotoDestacada?: string | null;
   }[];
 }
 
@@ -50,6 +52,8 @@ export interface AuthResponse {
   token: string;
 }
 
+export type OrigenTiempo = "medido" | "estimado";
+
 export interface QuoteResult {
   /** Código corto con el que el tatuador busca esta cotización y deja feedback. */
   codigo: string;
@@ -63,6 +67,8 @@ export interface QuoteResult {
     aplicoMinimo: boolean;
     precioFinal: number;
     escalaDerivada: boolean;
+    /** "medido" (trabajo real) o "estimado" (comparación) — ver origen-chip en App.css. */
+    origen: OrigenTiempo;
   };
 }
 

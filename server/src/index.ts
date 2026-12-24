@@ -23,6 +23,7 @@ import {
   cargarCalibracion,
   guardarCalibracionEstilo,
   guardarVariante,
+  marcarFotoDestacada,
   resolverTiemposParaCotizar,
   type TiempoZona,
 } from "./pricing/quizCalibracion.js";
@@ -263,6 +264,27 @@ app.put("/tenants/:slug/calibracion/:estilo", requireAuthDeTenant, async (req, r
     res.status(400).json({ error: (err as Error).message });
   }
 });
+
+// Marca (o quita) la foto destacada de un estilo — reemplaza la foto default
+// en el panel y en la cotización pública. Mandar zona: null para quitarla.
+app.put(
+  "/tenants/:slug/calibracion/:estilo/foto-destacada",
+  requireAuthDeTenant,
+  async (req, res) => {
+    const { zona, tamanoCm } = req.body as { zona?: string | null; tamanoCm?: number | null };
+    try {
+      await marcarFotoDestacada(
+        req.params.slug,
+        req.params.estilo,
+        zona ?? null,
+        tamanoCm ?? null,
+      );
+      res.status(204).end();
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  },
+);
 
 // Quita un estilo de la calibración (el tatuador dejó de hacerlo).
 app.delete("/tenants/:slug/calibracion/:estilo", requireAuthDeTenant, async (req, res) => {

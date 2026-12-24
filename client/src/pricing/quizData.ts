@@ -160,6 +160,8 @@ export interface TiempoZona {
    * comparación relativa contra otra zona ya medida. Ver QuizCalibracion.
    */
   origen?: OrigenTiempo;
+  /** Foto del trabajo real que generó este punto (data URL), si subió una. */
+  foto?: string;
 }
 
 /**
@@ -181,4 +183,7 @@ export interface CalibracionEstilo {
   tecnicas: string[];
   tiempos: TiempoZona[];
   variantes: VarianteCalibrada[];
+  /** Qué (zona, tamanoCm) tiene la foto destacada de este estilo, si eligió alguna. */
+  fotoDestacadaZona?: string | null;
+  fotoDestacadaTamanoCm?: number | null;
 }

@@ -50,6 +50,12 @@ export async function cargarOpcionesPublicas(slug: string): Promise<TenantPublic
         estilo: e.estilo,
         zonas: [...new Set(e.tiempos.map((t) => t.zona))],
         variantes: e.variantes,
+        fotoDestacada:
+          e.fotoDestacadaZona && e.fotoDestacadaTamanoCm != null
+            ? (e.tiempos.find(
+                (t) => t.zona === e.fotoDestacadaZona && t.tamanoCm === e.fotoDestacadaTamanoCm,
+              )?.foto ?? null)
+            : null,
       })),
   };
 }

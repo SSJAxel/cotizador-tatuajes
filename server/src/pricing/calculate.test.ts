@@ -17,6 +17,7 @@ const tiempos: TiempoCalibrado[] = [
   { zona: "antebrazo", minutos: 30, tamanoCm: 10 },
   { zona: "costillas", minutos: 30, tamanoCm: 10 },
   { zona: "costillas", minutos: 60, tamanoCm: 20 },
+  { zona: "espalda_media", minutos: 30, tamanoCm: 10, origen: "estimado" },
 ];
 
 const baseInput: QuoteInput = {
@@ -34,6 +35,17 @@ describe("calcularCotizacion", () => {
     expect(resultado.desglose.fijoPreparacion).toBe(5000);
     expect(resultado.precioEstimado).toBe(17500);
     expect(resultado.desglose.escalaDerivada).toBe(false);
+    expect(resultado.desglose.origen).toBe("medido");
+  });
+
+  it("reporta origen medido por default cuando el punto no trae origen explícito", () => {
+    const resultado = calcularCotizacion(tenant, tiempos, baseInput);
+    expect(resultado.desglose.origen).toBe("medido");
+  });
+
+  it("reporta origen estimado cuando el punto calibrado base viene de una comparación", () => {
+    const resultado = calcularCotizacion(tenant, tiempos, { ...baseInput, zona: "espalda_media" });
+    expect(resultado.desglose.origen).toBe("estimado");
   });
 
   it("sin segundo tamaño, escala lineal (neutra) con el tamaño pedido", () => {

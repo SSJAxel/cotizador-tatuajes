@@ -63,6 +63,16 @@ model EstiloTenant {
   tecnicas  String[] @default([])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  // Qué TiempoEstiloZona tiene la foto destacada de este estilo (el tatuador
+  // la elige a mano, con el botón "Destacar esta foto"). Se referencia por
+  // (zona, tamanoCm) en vez de por id: `guardarCalibracionEstilo` borra y
+  // recrea TODAS las filas en cada guardado (ver más abajo), así que el id
+  // de una fila NUNCA es estable entre guardados — (zona, tamanoCm) sí lo es
+  // (es la clave única real, ver @@unique de TiempoEstiloZona). Si no hay
+  // ninguna destacada, o la combinación ya no existe, se cae a la foto
+  // default del estilo.
+  fotoDestacadaZona     String?
+  fotoDestacadaTamanoCm Int?
 
   // Calibración base (sin variantes) — se usa para cotizar mientras el
   // tatuador no haya definido ninguna `VarianteEstilo` para este estilo.
@@ -98,6 +108,11 @@ model TiempoEstiloZona {
   // Default "medido" también para la calibración vieja por abstracción directa,
   // para no re-etiquetar retroactivamente datos ya en uso como "menos confiables".
   origen         String @default("medido")
+  // Foto del trabajo real que generó este punto, como data URL comprimido en
+  // el navegador (ver client/src/shared/comprimirImagen.ts). Opcional — el
+  // tatuador puede cargar un trabajo real sin foto. @db.Text porque un data
+  // URL de imagen supera el límite de un varchar default.
+  foto           String? @db.Text
 
   @@unique([estiloTenantId, zona, tamanoCm])
 }

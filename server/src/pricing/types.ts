@@ -1,6 +1,15 @@
 export const ZONAS_EXCLUIDAS = ["pene", "ano", "paladar", "esclerotica"] as const;
 
 /**
+ * "medido" = de un trabajo real que el tatuador cargó; "estimado" = derivado
+ * por comparación relativa contra otra zona ya medida (ver quizCalibracion.ts
+ * y el rediseño del quiz de calibración). Vive acá (no en quizCalibracion.ts)
+ * para que calculate.ts lo pueda importar sin crear un ciclo.
+ */
+export const ORIGENES_VALIDOS = ["medido", "estimado"] as const;
+export type OrigenTiempo = (typeof ORIGENES_VALIDOS)[number];
+
+/**
  * Modelo de precio basado en TIEMPO, no en tamaño (ver investigación de
  * mercado 2026-09-24/25 en el README — casi ningún tatuador serio cobra por
  * cm²: cobran tarifa horaria × horas estimadas, con un mínimo de estudio
@@ -42,6 +51,12 @@ export interface TenantPublicOptions {
     estilo: string;
     zonas: string[];
     variantes: { id: string; nombre: string }[];
+    /**
+     * Foto destacada de un trabajo real de este estilo (data URL), si el
+     * tatuador eligió una. `null`/ausente = usar la foto default del estilo
+     * (asset estático en el cliente, ver fotoEstilo() en quizData.ts).
+     */
+    fotoDestacada?: string | null;
   }[];
 }
 
@@ -84,6 +99,13 @@ export interface ResultadoCalculo {
      * asumida) a falta de dato real.
      */
     escalaDerivada: boolean;
+    /**
+     * Origen del punto calibrado usado como base para esta zona — "medido"
+     * (trabajo real) o "estimado" (comparación relativa). Se muestra al
+     * cliente final para que la cotización se sienta basada en datos reales,
+     * no en un número de catálogo.
+     */
+    origen: OrigenTiempo;
   };
 }
 

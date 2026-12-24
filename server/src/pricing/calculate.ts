@@ -1,4 +1,9 @@
-import { ZONAS_EXCLUIDAS, type QuoteInput, type ResultadoCalculo } from "./types.js";
+import {
+  ZONAS_EXCLUIDAS,
+  type OrigenTiempo,
+  type QuoteInput,
+  type ResultadoCalculo,
+} from "./types.js";
 
 /** Tarifa/piso/fijo del tenant — ya no se usan dificultadPorZona/tecnicas acá. */
 export interface ParametrosTenant {
@@ -12,6 +17,8 @@ export interface TiempoCalibrado {
   zona: string;
   minutos: number;
   tamanoCm: number;
+  /** "medido" (trabajo real) o "estimado" (comparación) — default "medido". */
+  origen?: OrigenTiempo;
 }
 
 /** Los estudios bloquean turnos en franjas de media hora, no minutos exactos. */
@@ -31,7 +38,7 @@ function redondearHorasArribaAMedia(horas: number): number {
 function estimarMinutos(
   puntos: TiempoCalibrado[],
   tamanoCm: number,
-): { minutos: number; escalaDerivada: boolean } {
+): { minutos: number; escalaDerivada: boolean; origenBase: OrigenTiempo } {
   const base = puntos.find((p) => p.tamanoCm === 10) ?? puntos[0];
   const extra = puntos.find((p) => p !== base && p.tamanoCm !== base.tamanoCm);
 
@@ -43,7 +50,7 @@ function estimarMinutos(
   }
 
   const minutos = base.minutos * Math.pow(tamanoCm / base.tamanoCm, exponente);
-  return { minutos, escalaDerivada };
+  return { minutos, escalaDerivada, origenBase: base.origen ?? "medido" };
 }
 
 /**
@@ -68,7 +75,7 @@ export function calcularCotizacion(
     throw new Error(`No hay calibración para la zona "${input.zona}" en este estilo todavía.`);
   }
 
-  const { minutos: minutosEstimados, escalaDerivada } = estimarMinutos(
+  const { minutos: minutosEstimados, escalaDerivada, origenBase } = estimarMinutos(
     puntosDeLaZona,
     input.tamanoCm,
   );
@@ -93,6 +100,7 @@ export function calcularCotizacion(
       aplicoMinimo: precioFinal > subtotal,
       precioFinal: Math.round(precioFinal * 100) / 100,
       escalaDerivada,
+      origen: origenBase,
     },
   };
 }

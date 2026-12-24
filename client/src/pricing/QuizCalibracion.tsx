@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { comprimirImagenADataUrl } from "../shared/comprimirImagen";
 import {
   DOLOR_POR_ZONA,
   ESTILOS,
@@ -13,6 +14,11 @@ import {
   type TiempoZona,
   type VarianteCalibrada,
 } from "./quizData";
+
+/** Fotos de trabajos reales: chicas y en JPEG (son fotos opacas, no diseños
+ *  con transparencia) — se guardan como texto en Postgres, conviene que
+ *  pesen poco. */
+const OPCIONES_COMPRESION_FOTO = { dimensionMaxima: 900, formato: "image/jpeg" as const, calidad: 0.75 };
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 
@@ -32,6 +38,8 @@ interface ZonaCalib {
   /** Segundo trabajo real cargado a OTRO tamaño en la misma zona — permite
    *  derivar cómo escala el tiempo (ver estimarMinutos en calculate.ts). */
   segundo: { tamanoCm: number; minutos: number } | null;
+  /** Foto del trabajo real (data URL), si el tatuador subió una. Opcional. */
+  foto: string | null;
 }
 
 /** Qué pantalla del quiz se está mostrando ahora mismo. */
@@ -63,7 +71,14 @@ const ESCALA_COMPARACION: { valor: number; label: string; factor: number }[] = [
 ];
 
 function zonasVacias(): ZonaCalib[] {
-  return QUIZ_ZONAS.map((z) => ({ zona: z, estado: "pendiente", minutos: null, tamanoCm: null, segundo: null }));
+  return QUIZ_ZONAS.map((z) => ({
+    zona: z,
+    estado: "pendiente",
+    minutos: null,
+    tamanoCm: null,
+    segundo: null,
+    foto: null,
+  }));
 }
 
 function dolorDe(zona: string): number {
@@ -124,6 +139,7 @@ function construirTiempos(zonas: ZonaCalib[]): TiempoZona[] {
       minutos: Math.round(z.minutos),
       tamanoCm: z.tamanoCm,
       origen: z.estado as OrigenTiempo,
+      foto: z.foto ?? undefined,
     });
     if (z.segundo) {
       out.push({
@@ -147,7 +163,7 @@ function zonasDesdeCalibracion(tiempos: TiempoZona[]): ZonaCalib[] {
   return QUIZ_ZONAS.map((zona) => {
     const puntos = porZona.get(zona) ?? [];
     if (puntos.length === 0) {
-      return { zona, estado: "pendiente", minutos: null, tamanoCm: null, segundo: null };
+      return { zona, estado: "pendiente", minutos: null, tamanoCm: null, segundo: null, foto: null };
     }
     const principal = puntos.find((p) => (p.tamanoCm ?? 10) === 10) ?? puntos[0];
     const extra = puntos.find((p) => p !== principal);
@@ -157,14 +173,25 @@ function zonasDesdeCalibracion(tiempos: TiempoZona[]): ZonaCalib[] {
       minutos: principal.minutos,
       tamanoCm: principal.tamanoCm ?? 10,
       segundo: extra ? { tamanoCm: extra.tamanoCm ?? 10, minutos: extra.minutos } : null,
+      foto: principal.foto ?? null,
     };
   });
 }
 
-/** Foto de referencia del estilo, con fallback a un placeholder si todavía no hay archivo. */
-function FotoReferencia({ estilo }: { estilo: string }) {
+/**
+ * Foto del estilo: la destacada por el propio tatuador (un trabajo real
+ * suyo) si eligió una, si no la default curada por nosotros, y si esa
+ * tampoco carga, un placeholder de texto.
+ */
+function FotoReferencia({ estilo, fotoPersonalizada }: { estilo: string; fotoPersonalizada?: string | null }) {
   const [fallo, setFallo] = useState(false);
-  useEffect(() => setFallo(false), [estilo]);
+  useEffect(() => setFallo(false), [estilo, fotoPersonalizada]);
+
+  if (fotoPersonalizada) {
+    return (
+      <img className="quiz-ref__img" src={fotoPersonalizada} alt={`Trabajo real de ${etiqueta(estilo)}`} />
+    );
+  }
 
   if (fallo) {
     return (
@@ -199,6 +226,9 @@ export function QuizCalibracion({ slug, token }: Props) {
   const [formTamano, setFormTamano] = useState("");
   const [formHoras, setFormHoras] = useState("");
   const [formMin, setFormMin] = useState("");
+  const [formFoto, setFormFoto] = useState<string | null>(null);
+  const [comprimiendoFoto, setComprimiendoFoto] = useState(false);
+  const [errorFoto, setErrorFoto] = useState<string | null>(null);
 
   // Selección en curso del paso de comparación.
   const [comparacionElegida, setComparacionElegida] = useState<number | null>(null);
@@ -225,21 +255,81 @@ export function QuizCalibracion({ slug, token }: Props) {
   const estilosDisponibles = ESTILOS.filter((e) => !estilosCalibrados.has(e));
   const estiloGuardado = edicion ? calibraciones.find((c) => c.estilo === edicion.estilo) : undefined;
   const variantesDelEstilo = estiloGuardado?.variantes ?? [];
+  const fotoDestacadaResuelta =
+    estiloGuardado?.fotoDestacadaZona && estiloGuardado?.fotoDestacadaTamanoCm != null
+      ? (estiloGuardado.tiempos.find(
+          (t) =>
+            t.zona === estiloGuardado.fotoDestacadaZona &&
+            (t.tamanoCm ?? 10) === estiloGuardado.fotoDestacadaTamanoCm,
+        )?.foto ?? null)
+      : null;
+
+  /** Foto YA GUARDADA en el servidor para esta zona (no la del draft en curso
+   *  sin guardar) — "destacar" solo tiene sentido sobre lo que ya persiste. */
+  function fotoGuardadaDe(zona: string): { tamanoCm: number } | undefined {
+    const punto = estiloGuardado?.tiempos.find((t) => t.zona === zona && t.foto);
+    return punto ? { tamanoCm: punto.tamanoCm ?? 10 } : undefined;
+  }
+
+  async function destacarFoto(zona: string, tamanoCm: number) {
+    if (!edicion) return;
+    setError(null);
+    try {
+      const res = await fetch(
+        `${API_URL}/tenants/${slug}/calibracion/${edicion.estilo}/foto-destacada`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ zona, tamanoCm }),
+        },
+      );
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? "No se pudo destacar la foto.");
+      }
+      setCalibraciones((prev) =>
+        prev.map((c) =>
+          c.estilo === edicion.estilo
+            ? { ...c, fotoDestacadaZona: zona, fotoDestacadaTamanoCm: tamanoCm }
+            : c,
+        ),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
 
   function abrirFormReal(zona: string) {
     setComparacionElegida(null);
+    setErrorFoto(null);
     setFormZona(zona);
     const actual = edicion?.zonas.find((z) => z.zona === zona);
     if (actual && actual.estado !== "pendiente" && actual.minutos !== null) {
       setFormTamano(String(actual.tamanoCm ?? 10));
       setFormHoras(String(Math.floor(actual.minutos / 60)));
       setFormMin(String(Math.round(actual.minutos % 60)));
+      setFormFoto(actual.foto ?? null);
     } else {
       setFormTamano("");
       setFormHoras("");
       setFormMin("");
+      setFormFoto(null);
     }
     setEdicion((prev) => (prev ? { ...prev, etapa: "real", zonaObjetivo: zona } : prev));
+  }
+
+  async function elegirFotoReal(file: File | undefined) {
+    if (!file) return;
+    setErrorFoto(null);
+    setComprimiendoFoto(true);
+    try {
+      const dataUrl = await comprimirImagenADataUrl(file, OPCIONES_COMPRESION_FOTO);
+      setFormFoto(dataUrl);
+    } catch (err) {
+      setErrorFoto((err as Error).message);
+    } finally {
+      setComprimiendoFoto(false);
+    }
   }
 
   function avanzar(zonas: ZonaCalib[]) {
@@ -349,10 +439,18 @@ export function QuizCalibracion({ slug, token }: Props) {
       if (z.zona !== formZona) return z;
       if (z.estado !== "pendiente" && z.tamanoCm !== null && z.tamanoCm !== tamanoNum) {
         // Ya había un punto real a otro tamaño: éste queda como segundo punto,
-        // para que el motor derive cómo escala el tiempo de ESTA zona.
-        return { ...z, segundo: { tamanoCm: tamanoNum, minutos: totalMin } };
+        // para que el motor derive cómo escala el tiempo de ESTA zona. La foto
+        // sigue viviendo en el punto principal, pero se puede actualizar igual.
+        return { ...z, segundo: { tamanoCm: tamanoNum, minutos: totalMin }, foto: formFoto };
       }
-      return { ...z, estado: "medido" as EstadoZona, minutos: totalMin, tamanoCm: tamanoNum, segundo: null };
+      return {
+        ...z,
+        estado: "medido" as EstadoZona,
+        minutos: totalMin,
+        tamanoCm: tamanoNum,
+        segundo: null,
+        foto: formFoto,
+      };
     });
 
     avanzar(zonas);
@@ -608,10 +706,20 @@ export function QuizCalibracion({ slug, token }: Props) {
           </div>
 
           <div className="quiz-ref">
-            <FotoReferencia estilo={edicion.estilo} />
+            <FotoReferencia estilo={edicion.estilo} fotoPersonalizada={fotoDestacadaResuelta} />
             <p className="disclaimer">
-              Foto de referencia de <strong>{etiqueta(edicion.estilo)}</strong> — no hace falta que
-              el trabajo real que cargues abajo se parezca, es solo para ubicarte.
+              {fotoDestacadaResuelta ? (
+                <>
+                  Tu foto destacada de <strong>{etiqueta(edicion.estilo)}</strong> — la ven tus
+                  clientes al cotizar. Cambiala desde "Destacar esta foto" en cualquier zona.
+                </>
+              ) : (
+                <>
+                  Foto de referencia de <strong>{etiqueta(edicion.estilo)}</strong> — no hace falta
+                  que el trabajo real que cargues abajo se parezca, es solo para ubicarte. En
+                  cuanto destaques una foto tuya, reemplaza a esta.
+                </>
+              )}
             </p>
           </div>
 
@@ -771,6 +879,29 @@ export function QuizCalibracion({ slug, token }: Props) {
                         </div>
                       </div>
                     </label>
+                    <label className="calib-field calib-field--full">
+                      <span>Foto de este trabajo (opcional)</span>
+                      <div className="calib-foto-input">
+                        {formFoto && (
+                          <img className="calib-foto-preview" src={formFoto} alt="Foto del trabajo real" />
+                        )}
+                        <div className="calib-foto-input__acciones">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => elegirFotoReal(e.target.files?.[0])}
+                            disabled={comprimiendoFoto}
+                          />
+                          {comprimiendoFoto && <span className="disclaimer">Procesando…</span>}
+                          {formFoto && !comprimiendoFoto && (
+                            <button type="button" className="btn-link-chico" onClick={() => setFormFoto(null)}>
+                              Quitar foto
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {errorFoto && <p className="error">{errorFoto}</p>}
+                    </label>
                   </div>
 
                   <div className="calib-actions">
@@ -874,9 +1005,29 @@ export function QuizCalibracion({ slug, token }: Props) {
                         <span className="calib-resumen-row__min">
                           {z.minutos !== null ? `${Math.round(z.minutos)} min` : "—"}
                         </span>
-                        <button type="button" className="btn-link-chico" onClick={() => abrirFormReal(z.zona)}>
-                          {z.estado === "pendiente" ? "Cargar" : "Corregir"}
-                        </button>
+                        <span className="calib-resumen-row__acciones">
+                          {(() => {
+                            const guardada = fotoGuardadaDe(z.zona);
+                            if (!guardada) return null;
+                            const esDestacada =
+                              estiloGuardado?.fotoDestacadaZona === z.zona &&
+                              estiloGuardado?.fotoDestacadaTamanoCm === guardada.tamanoCm;
+                            return esDestacada ? (
+                              <span className="foto-destacada-badge">★ Destacada</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-link-chico"
+                                onClick={() => destacarFoto(z.zona, guardada.tamanoCm)}
+                              >
+                                Destacar esta foto
+                              </button>
+                            );
+                          })()}
+                          <button type="button" className="btn-link-chico" onClick={() => abrirFormReal(z.zona)}>
+                            {z.estado === "pendiente" ? "Cargar" : "Corregir"}
+                          </button>
+                        </span>
                       </div>
                     ))}
                   </div>

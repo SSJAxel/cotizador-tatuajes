@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { ETIQUETAS } from "./fixtures";
+import { fotoEstilo } from "./quizData";
 import type { QuoteInput, QuoteResult, TenantPublicOptions } from "./types";
 import { Preview3D } from "../preview3d/Preview3D";
 
@@ -7,6 +8,37 @@ const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 // Único tenant hoy — cuando exista selección/auth de tenant real, esto deja
 // de estar hardcodeado.
 const TENANT_SLUG = "demo";
+
+/**
+ * Foto del estilo cotizado: la destacada (trabajo real del tatuador) si
+ * eligió una, si no la default curada por nosotros, y si esa tampoco carga,
+ * no se muestra nada (sin placeholder de texto acá — es un refuerzo visual
+ * opcional, no un campo obligatorio del resultado).
+ */
+function FotoEstiloResultado({ estilo, fotoDestacada }: { estilo: string; fotoDestacada?: string | null }) {
+  const [falloDefault, setFalloDefault] = useState(false);
+  useEffect(() => setFalloDefault(false), [estilo, fotoDestacada]);
+
+  if (fotoDestacada) {
+    return (
+      <figure className="quote-foto">
+        <img src={fotoDestacada} alt={`Trabajo real de ${ETIQUETAS[estilo] ?? estilo}`} />
+        <figcaption>Así quedó un trabajo real de este estilo acá</figcaption>
+      </figure>
+    );
+  }
+  if (falloDefault) return null;
+  return (
+    <figure className="quote-foto">
+      <img
+        src={fotoEstilo(estilo)}
+        alt={`Ejemplo de ${ETIQUETAS[estilo] ?? estilo}`}
+        onError={() => setFalloDefault(true)}
+      />
+      <figcaption>Así se ve este estilo</figcaption>
+    </figure>
+  );
+}
 
 export function QuoteForm() {
   const [config, setConfig] = useState<TenantPublicOptions | null>(null);
@@ -356,6 +388,12 @@ export function QuoteForm() {
               <p className="quote-summary-price">
                 {config.moneda} {precioAnim.toLocaleString("es-AR")}
               </p>
+              <p className={`quote-origen quote-origen--${resultado.desglose.origen}`}>
+                {resultado.desglose.origen === "medido"
+                  ? "Basado en un trabajo real de esta zona"
+                  : "Estimado por comparación con otra zona que el tatuador ya calibró"}
+              </p>
+              <FotoEstiloResultado estilo={input.estilo} fotoDestacada={estiloActual.fotoDestacada} />
               <p className="quote-summary-codigo">
                 Código de esta cotización: <strong>{resultado.codigo}</strong>
                 <br />

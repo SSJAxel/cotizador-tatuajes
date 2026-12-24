@@ -1,3 +1,4 @@
+import { comprimirImagenADataUrl as comprimirCompartido } from "../shared/comprimirImagen";
 import type { Genero } from "./poses";
 import type { ZonaCuerpo } from "./types";
 
@@ -57,34 +58,9 @@ export function aplicarContraste(dataUrl: string, contraste: number): Promise<st
   });
 }
 
-/** Downscale a un lado máximo de 900px y lo devuelve como data URL PNG (preserva transparencia). */
+/** Downscale a `DIMENSION_MAXIMA` y lo devuelve como data URL PNG (preserva transparencia). */
 export function comprimirImagenADataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const lector = new FileReader();
-    lector.onerror = () => reject(new Error("No se pudo leer el archivo."));
-    lector.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("No se pudo decodificar la imagen."));
-      img.onload = () => {
-        const escala = Math.min(1, DIMENSION_MAXIMA / Math.max(img.width, img.height));
-        const ancho = Math.round(img.width * escala);
-        const alto = Math.round(img.height * escala);
-
-        const canvas = document.createElement("canvas");
-        canvas.width = ancho;
-        canvas.height = alto;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("No se pudo procesar la imagen."));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, ancho, alto);
-        resolve(canvas.toDataURL("image/png"));
-      };
-      img.src = lector.result as string;
-    };
-    lector.readAsDataURL(file);
-  });
+  return comprimirCompartido(file, { dimensionMaxima: DIMENSION_MAXIMA, formato: "image/png" });
 }
 
 function clave(tenantSlug: string) {

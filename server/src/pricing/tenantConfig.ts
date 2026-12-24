@@ -50,6 +50,7 @@ export async function cargarOpcionesPublicas(slug: string): Promise<TenantPublic
         estilo: e.estilo,
         zonas: [...new Set(e.tiempos.map((t) => t.zona))],
         variantes: e.variantes,
+        tecnicas: e.tecnicas,
         fotoDestacada:
           e.fotoDestacadaZona && e.fotoDestacadaTamanoCm != null
             ? (e.tiempos.find(

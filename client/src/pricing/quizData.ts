@@ -162,6 +162,8 @@ export interface TiempoZona {
   origen?: OrigenTiempo;
   /** Foto del trabajo real que generó este punto (data URL), si subió una. */
   foto?: string;
+  /** Técnica (de las ya marcadas para el estilo) que usó este trabajo real. */
+  tecnica?: string;
 }
 
 /**

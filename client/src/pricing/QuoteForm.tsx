@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { ETIQUETAS } from "./fixtures";
-import { fotoEstilo } from "./quizData";
+import { TECNICAS, fotoEstilo } from "./quizData";
 import type { QuoteInput, QuoteResult, TenantPublicOptions } from "./types";
 import { Preview3D } from "../preview3d/Preview3D";
 
@@ -15,14 +15,14 @@ const TENANT_SLUG = "demo";
  * no se muestra nada (sin placeholder de texto acá — es un refuerzo visual
  * opcional, no un campo obligatorio del resultado).
  */
-function FotoEstiloResultado({ estilo, fotoDestacada }: { estilo: string; fotoDestacada?: string | null }) {
+function FotoEstiloResultado({ estilo, foto }: { estilo: string; foto?: string | null }) {
   const [falloDefault, setFalloDefault] = useState(false);
-  useEffect(() => setFalloDefault(false), [estilo, fotoDestacada]);
+  useEffect(() => setFalloDefault(false), [estilo, foto]);
 
-  if (fotoDestacada) {
+  if (foto) {
     return (
       <figure className="quote-foto">
-        <img src={fotoDestacada} alt={`Trabajo real de ${ETIQUETAS[estilo] ?? estilo}`} />
+        <img src={foto} alt={`Trabajo real de ${ETIQUETAS[estilo] ?? estilo}`} />
         <figcaption>Así quedó un trabajo real de este estilo acá</figcaption>
       </figure>
     );
@@ -83,6 +83,7 @@ export function QuoteForm() {
       zona: estiloCfg.zonas[0],
       tamanoCm: prev?.tamanoCm ?? 10,
       varianteId: estiloCfg.variantes[0]?.id,
+      tecnica: undefined,
     }));
   }
 
@@ -354,6 +355,23 @@ export function QuoteForm() {
               </label>
             )}
 
+            {estiloActual.tecnicas.length > 0 && (
+              <label>
+                Técnica (opcional)
+                <select
+                  value={input.tecnica ?? ""}
+                  onChange={(e) => actualizar("tecnica", e.target.value || undefined)}
+                >
+                  <option value="">Sin preferencia</option>
+                  {estiloActual.tecnicas.map((slug) => (
+                    <option key={slug} value={slug}>
+                      {TECNICAS.find((t) => t.slug === slug)?.label ?? slug}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             <label>
               Tamaño (cm)
               <input
@@ -393,7 +411,7 @@ export function QuoteForm() {
                   ? "Basado en un trabajo real de esta zona"
                   : "Estimado por comparación con otra zona que el tatuador ya calibró"}
               </p>
-              <FotoEstiloResultado estilo={input.estilo} fotoDestacada={estiloActual.fotoDestacada} />
+              <FotoEstiloResultado estilo={input.estilo} foto={resultado.foto} />
               <p className="quote-summary-codigo">
                 Código de esta cotización: <strong>{resultado.codigo}</strong>
                 <br />

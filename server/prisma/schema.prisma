@@ -113,6 +113,12 @@ model TiempoEstiloZona {
   // tatuador puede cargar un trabajo real sin foto. @db.Text porque un data
   // URL de imagen supera el límite de un varchar default.
   foto           String? @db.Text
+  // Técnica (método de ejecución) que usó ESTE trabajo real en particular —
+  // slug de TECNICAS_VALIDAS, de la lista que el tatuador ya marcó para el
+  // estilo. Opcional: sirve solo para elegir qué foto mostrarle al cliente
+  // cuando especifica una técnica al cotizar, nunca afecta el precio (eso
+  // se simplificó a propósito en el rediseño de 2026-09-25).
+  tecnica        String?
 
   @@unique([estiloTenantId, zona, tamanoCm])
 }

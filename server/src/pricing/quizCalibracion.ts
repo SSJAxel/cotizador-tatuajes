@@ -99,6 +99,13 @@ export interface TiempoZona {
   origen?: OrigenTiempo;
   /** Foto del trabajo real que generó este punto (data URL comprimido), si subió una. */
   foto?: string;
+  /**
+   * Técnica (slug de TECNICAS_VALIDAS) que usó ESTE trabajo real en
+   * particular, si el tatuador la especificó. Nunca afecta el precio —
+   * solo sirve para elegir qué foto mostrarle al cliente cuando pregunta
+   * por una técnica puntual al cotizar.
+   */
+  tecnica?: string;
 }
 
 /**
@@ -142,6 +149,9 @@ function validarTiempos(tiempos: TiempoZona[]): void {
     if (t.origen && !(ORIGENES_VALIDOS as readonly string[]).includes(t.origen)) {
       throw new Error(`Origen inválido para "${t.zona}": tiene que ser "medido" o "estimado".`);
     }
+    if (t.tecnica && !(TECNICAS_VALIDAS as readonly string[]).includes(t.tecnica)) {
+      throw new Error(`Técnica desconocida para "${t.zona}": "${t.tecnica}".`);
+    }
   }
 }
 
@@ -172,6 +182,7 @@ export async function cargarCalibracion(slug: string): Promise<CalibracionEstilo
       tamanoCm: t.tamanoCm,
       origen: t.origen as OrigenTiempo,
       foto: t.foto ?? undefined,
+      tecnica: t.tecnica ?? undefined,
     })),
     variantes: e.variantes.map((v) => ({
       id: v.id,
@@ -242,6 +253,7 @@ export async function guardarCalibracionEstilo(
           minutos: t.minutos,
           origen: t.origen ?? "medido",
           foto: t.foto ?? null,
+          tecnica: t.tecnica ?? null,
         })),
       });
     }
@@ -414,4 +426,53 @@ export async function resolverTiemposParaCotizar(
     tamanoCm: t.tamanoCm,
     origen: (t.origen as OrigenTiempo) ?? "medido",
   }));
+}
+
+/**
+ * Resuelve la foto MÁS ESPECÍFICA disponible para lo que el cliente está
+ * cotizando — nunca afecta el precio, solo qué imagen mostrarle:
+ *
+ * 1. Un trabajo real de esa misma zona CON esa técnica exacta (si el
+ *    cliente especificó una).
+ * 2. Cualquier trabajo real de esa zona (sin filtrar por técnica).
+ * 3. La foto destacada del estilo entero (la que el tatuador eligió a mano).
+ * 4. `null` — el cliente cae a la foto default estática del estilo.
+ *
+ * Las variantes no tienen fotos propias (ver VarianteCalibrada) — esta
+ * búsqueda siempre mira la calibración base del estilo, sea cual sea el
+ * origen de los minutos usados para el precio.
+ */
+export async function resolverFotoParaCotizar(
+  slug: string,
+  estilo: string,
+  zona: string,
+  tecnica: string | undefined,
+): Promise<string | null> {
+  const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
+  if (!tenant) return null;
+
+  const estiloTenant = await prisma.estiloTenant.findUnique({
+    where: { tenantId_estilo: { tenantId: tenant.id, estilo } },
+    select: { tiempos: true, fotoDestacadaZona: true, fotoDestacadaTamanoCm: true },
+  });
+  if (!estiloTenant) return null;
+
+  const puntosDeLaZona = estiloTenant.tiempos.filter((t) => t.zona === zona && t.foto);
+
+  if (tecnica) {
+    const conTecnica = puntosDeLaZona.find((t) => t.tecnica === tecnica);
+    if (conTecnica?.foto) return conTecnica.foto;
+  }
+  if (puntosDeLaZona.length > 0 && puntosDeLaZona[0].foto) return puntosDeLaZona[0].foto;
+
+  if (estiloTenant.fotoDestacadaZona && estiloTenant.fotoDestacadaTamanoCm != null) {
+    const destacado = estiloTenant.tiempos.find(
+      (t) =>
+        t.zona === estiloTenant.fotoDestacadaZona &&
+        t.tamanoCm === estiloTenant.fotoDestacadaTamanoCm,
+    );
+    if (destacado?.foto) return destacado.foto;
+  }
+
+  return null;
 }

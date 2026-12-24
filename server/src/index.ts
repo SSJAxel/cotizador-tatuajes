@@ -24,6 +24,7 @@ import {
   guardarCalibracionEstilo,
   guardarVariante,
   marcarFotoDestacada,
+  resolverFotoParaCotizar,
   resolverTiemposParaCotizar,
   type TiempoZona,
 } from "./pricing/quizCalibracion.js";
@@ -360,7 +361,14 @@ app.post("/tenants/:slug/quote", async (req, res) => {
       return;
     }
 
-    res.json({ ...resultado, codigo });
+    const foto = await resolverFotoParaCotizar(
+      req.params.slug,
+      input.estilo,
+      input.zona,
+      input.tecnica,
+    );
+
+    res.json({ ...resultado, codigo, foto });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
   }

@@ -32,6 +32,8 @@ export interface TenantPublicOptions {
     variantes: { id: string; nombre: string }[];
     /** Foto destacada de un trabajo real (data URL), si el tatuador eligió una. */
     fotoDestacada?: string | null;
+    /** Técnicas que el tatuador marcó para este estilo — elegible opcional al cotizar. */
+    tecnicas: string[];
   }[];
 }
 
@@ -46,6 +48,8 @@ export interface QuoteInput {
   zona: string;
   tamanoCm: number;
   varianteId?: string;
+  /** Opcional — solo sirve para elegir qué foto mostrar, no afecta el precio. */
+  tecnica?: string;
 }
 
 export interface AuthResponse {
@@ -57,6 +61,8 @@ export type OrigenTiempo = "medido" | "estimado";
 export interface QuoteResult {
   /** Código corto con el que el tatuador busca esta cotización y deja feedback. */
   codigo: string;
+  /** Foto más específica disponible (zona+técnica > zona > destacada del estilo). */
+  foto?: string | null;
   precioEstimado: number;
   desglose: {
     horasEstimadas: number;

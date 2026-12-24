@@ -57,6 +57,12 @@ export interface TenantPublicOptions {
      * (asset estático en el cliente, ver fotoEstilo() en quizData.ts).
      */
     fotoDestacada?: string | null;
+    /**
+     * Técnicas que el tatuador marcó para este estilo — el cliente puede
+     * elegir una (opcional) al cotizar, solo para que se le muestre una foto
+     * más específica. Nunca afecta el precio.
+     */
+    tecnicas: string[];
   }[];
 }
 
@@ -74,6 +80,12 @@ export interface QuoteInput {
   zona: string;
   tamanoCm: number;
   varianteId?: string;
+  /**
+   * Técnica preferida del cliente (opcional, sin default forzado en el
+   * cálculo). Solo se usa para elegir qué foto mostrar — si no se manda,
+   * se muestra la foto de la zona sin filtrar por técnica.
+   */
+  tecnica?: string;
 }
 
 export interface AuthResponse {
@@ -115,4 +127,10 @@ export interface ResultadoCalculo {
  */
 export interface QuoteResult extends ResultadoCalculo {
   codigo: string;
+  /**
+   * Foto más específica disponible para lo que se cotizó: de la zona+técnica
+   * exacta si matchea, si no de la zona, si no la destacada del estilo. Null
+   * si no hay ninguna — el cliente cae a la foto default estática del estilo.
+   */
+  foto?: string | null;
 }
